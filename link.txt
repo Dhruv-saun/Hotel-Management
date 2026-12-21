@@ -1,0 +1,16 @@
+feature to functionality figma link:
+
+https://www.figma.com/board/G8EXrNoxUDj2B6yFCdJW0w/QR-Restaurant-Ordering---Feature-Map?t=hb4ATLeqgXrR5MHC-0&fuid=1696430904168087890
+
+wire frame link:
+
+https://www.figma.com/design/Qu9AeGkkj1zut8nzKCpWmp/Hotel-Table-Manager-%E2%80%93-Wireframes?node-id=0-1&p=f&t=YK6aZKJeR2tMK4HF-0
+
+prototype link:
+
+https://www.figma.com/proto/q6XX5DGxJlgnxtJvsi7GCV/Hotel-Table-Manager-%E2%80%93-High-Fidelity-Prototype?node-id=1-3&prev-plan-id=1696430907615865718&prev-plan-type=team&prev-selected-view=recentsAndSharing&prev-tab=recently-viewed
+
+
+user flow:
+
+https://www.figma.com/board/R4lhGT06lzLVmGy7vbIhXA/userflow?node-id=0-1&p=f&t=sPF4ERjUTZ7pDyxM-0

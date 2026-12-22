@@ -1,0 +1,6 @@
+# Local PostgreSQL only. Dev credentials, not for production.
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: htm, POSTGRES_PASSWORD: htm, POSTGRES_DB: htm }
+    ports: ["5432:5432"]

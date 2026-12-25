@@ -339,6 +339,45 @@ export function createApp(options = {}) {
     res.status(201).json({ report });
   }));
 
+  // --- Chef -> Helper Task Requests ---
+  app.post('/api/chef/helper-requests', requireStaff, requireRole('chef', 'admin'), asyncHandler(async (req, res) => {
+    const request = await svc.createHelperRequest(pool, req.staff.id, req.body?.message);
+    io.to('helper').to('chef').to('admin').emit('helper_request:open', request);
+    res.status(201).json({ request });
+  }));
+
+  app.get('/api/helper/requests', requireStaff, requireRole('helper', 'chef', 'admin'), asyncHandler(async (_req, res) => {
+    const requests = await svc.listHelperRequests(pool);
+    res.json({ requests });
+  }));
+
+  app.post('/api/helper/requests/:id/accept', requireStaff, requireRole('helper'), asyncHandler(async (req, res) => {
+    const request = await svc.acceptHelperRequest(pool, Number(req.params.id), req.staff.id);
+    io.to('helper').to('chef').to('admin').emit('helper_request:updated', request);
+    res.json({ request });
+  }));
+
+  app.post('/api/helper/requests/:id/done', requireStaff, requireRole('helper'), asyncHandler(async (req, res) => {
+    const request = await svc.completeHelperRequest(pool, Number(req.params.id), req.staff.id);
+    io.to('helper').to('chef').to('admin').emit('helper_request:updated', request);
+    res.json({ request });
+  }));
+
+  // --- Staff Void Order (queued only, fake-order protection) ---
+  app.post('/api/staff/orders/:id/void', requireStaff, requireRole('waiter', 'admin'), asyncHandler(async (req, res) => {
+    const order = await svc.voidQueuedOrderByStaff(
+      pool,
+      Number(req.params.id),
+      req.staff.name,
+      req.body?.reason
+    );
+    io.to(`chef:${order.assigned_chef_id}`).emit('order:updated', order);
+    io.to(`session:${order.session_id}`).emit('order:rejected', order);
+    emitMenuUpdated();
+    emitTablesUpdated();
+    res.json({ order });
+  }));
+
   // --- Helper Routes (minimal scope: ready tickets -> handed to waiter) ---
   app.get('/api/helper/ready', requireStaff, requireRole('helper', 'waiter', 'admin'), asyncHandler(async (_req, res) => {
     const orders = await svc.getReadyOrdersForHelperOrWaiter(pool);

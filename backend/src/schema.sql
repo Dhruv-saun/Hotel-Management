@@ -133,3 +133,17 @@ CREATE TABLE IF NOT EXISTS payment_records (
 );
 
 CREATE INDEX IF NOT EXISTS idx_payment_records_bill ON payment_records (bill_id);
+
+-- Kitchen helper task requests sent by chefs (e.g. "Chop onions", "Make dough ready")
+CREATE TABLE IF NOT EXISTS helper_requests (
+  id SERIAL PRIMARY KEY,
+  requested_by_id INT NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  message TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'accepted', 'done')),
+  accepted_by_id INT REFERENCES staff(id) ON DELETE SET NULL,
+  accepted_at TIMESTAMPTZ,
+  done_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_helper_requests_status ON helper_requests (status, created_at);

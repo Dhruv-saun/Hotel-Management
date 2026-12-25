@@ -32,7 +32,7 @@ async function req(path, { method = 'GET', body, token } = {}) {
 
 async function truncateAndSeed() {
   await testPool.query(
-    `TRUNCATE payment_records, empty_items_reports, waiter_calls, bills, order_items, orders,
+    `TRUNCATE helper_requests, payment_records, empty_items_reports, waiter_calls, bills, order_items, orders,
               table_sessions, menu_items, station_assignments, stations, staff, restaurant_tables
      RESTART IDENTITY CASCADE`
   );
@@ -122,12 +122,13 @@ describe('API & Socket.IO integration tests (PostgreSQL)', () => {
     assert.equal(throttled.status, 429);
   });
 
-  it('routes mixed basket into 2 orders, delivers live to exactly one chef each, reserves stock, and auto-closes UPI', async (t) => {
+  it('places mixed basket as 1 combined order on 1 bill, delivers live to tandoor chef only, reserves stock, and auto-closes UPI', async (t) => {
     if (!dbAvailable) return t.skip('Postgres not running');
 
     const waiter = await login('Waiter Arjun');
     const tandoorChef = await login('Chef Vikram (Tandoor)');
     const normalChef = await login('Chef Asha (General)');
+    const helper = await login('Helper Deepak');
     const admin = await login('Admin');
 
     const chef1Events = [];
@@ -149,8 +150,8 @@ describe('API & Socket.IO integration tests (PostgreSQL)', () => {
         body: { tableLabel: 'T1', code: seat.json.session.code },
       });
       const menu = (await req('/api/menu')).json.items;
-      const paneerTikka = menu.find((m) => m.name === 'Paneer Tikka');
-      const dal = menu.find((m) => m.name === 'Dal Makhani');
+      const paneerTikka = menu.find((m) => m.name === 'Paneer Tikka'); // tandoor
+      const dal = menu.find((m) => m.name === 'Dal Makhani'); // general
       const origStock = paneerTikka.stock_quantity;
 
       const orderRes = await req('/api/guest/orders', {
@@ -164,22 +165,52 @@ describe('API & Socket.IO integration tests (PostgreSQL)', () => {
         },
       });
       assert.equal(orderRes.status, 201);
-      assert.equal(orderRes.json.orders.length, 2);
+      assert.equal(orderRes.json.orders.length, 1);
 
-      const tandoorOrd = orderRes.json.orders.find((o) => o.station_group === 'tandoor');
-      assert.equal(tandoorOrd.assigned_chef_id, tandoorChef.staff.id);
+      // Combined order containing tandoor MUST go to tandoor chef only
+      const combinedOrd = orderRes.json.orders[0];
+      assert.equal(combinedOrd.assigned_chef_id, tandoorChef.staff.id);
+      assert.equal(combinedOrd.items.length, 2);
 
       await new Promise((r) => setTimeout(r, 150));
-      assert.equal(chef1Events.length + chef2Events.length, 2);
+      assert.equal(chef1Events.length, 1);
+      assert.equal(chef2Events.length, 0);
 
+      // Verify stock reserved
       const afterMenu = (await req('/api/menu')).json.items;
       assert.equal(afterMenu.find((m) => m.id === paneerTikka.id).stock_quantity, origStock - 2);
 
+      // Chef can send a prep help request to helpers ("Chop onions") and helper accepts & completes
+      const helpCreate = await req('/api/chef/helper-requests', {
+        method: 'POST',
+        token: tandoorChef.token,
+        body: { message: 'Chop onions' },
+      });
+      assert.equal(helpCreate.status, 201);
+      assert.equal(
+        (await req(`/api/helper/requests/${helpCreate.json.request.id}/accept`, { method: 'POST', token: helper.token })).status,
+        200
+      );
+      assert.equal(
+        (await req(`/api/helper/requests/${helpCreate.json.request.id}/done`, { method: 'POST', token: helper.token })).status,
+        200
+      );
+
+      // Guest can request bill BEFORE cooking starts AND still edit queued item (bill total syncs)
       await req('/api/guest/bill', {
         method: 'POST',
         token: guest.json.token,
         body: { payment_mode: 'upi' },
       });
+      const dalLine = combinedOrd.items.find((i) => i.menu_item_id === dal.id);
+      const editRes = await req(`/api/guest/orders/${combinedOrd.id}/items/${dalLine.id}`, {
+        method: 'PATCH',
+        token: guest.json.token,
+        body: { quantity: 2 },
+      });
+      assert.equal(editRes.status, 200);
+
+      // Pay UPI BEFORE food delivered -> must NOT auto-close
       const payRes = await req('/api/guest/bill/pay', {
         method: 'POST',
         token: guest.json.token,
@@ -187,28 +218,29 @@ describe('API & Socket.IO integration tests (PostgreSQL)', () => {
       assert.equal(payRes.status, 200);
       assert.equal(payRes.json.autoClosed, null);
 
+      // Admin cannot close UPI table
       const adminClose = await req(`/api/admin/sessions/${seat.json.session.id}/close`, {
         method: 'POST',
         token: admin.token,
       });
       assert.equal(adminClose.status, 409);
 
-      for (const ord of orderRes.json.orders) {
-        const chefTok = ord.assigned_chef_id === tandoorChef.staff.id ? tandoorChef.token : normalChef.token;
-        assert.equal((await req(`/api/chef/orders/${ord.id}/start`, { method: 'POST', token: chefTok })).status, 200);
-        assert.equal((await req(`/api/chef/orders/${ord.id}/ready`, { method: 'POST', token: chefTok })).status, 200);
-        await req(`/api/waiter/orders/${ord.id}/served`, { method: 'POST', token: waiter.token });
-      }
+      // Start, ready, serve -> triggers auto-close
+      assert.equal((await req(`/api/chef/orders/${combinedOrd.id}/start`, { method: 'POST', token: tandoorChef.token })).status, 200);
+      assert.equal((await req(`/api/chef/orders/${combinedOrd.id}/ready`, { method: 'POST', token: tandoorChef.token })).status, 200);
+      await req(`/api/waiter/orders/${combinedOrd.id}/served`, { method: 'POST', token: waiter.token });
 
       const gState = await req('/api/guest/state', { token: guest.json.token });
       assert.equal(gState.json.session.closed, true);
 
+      // Old code rejected after close
       const rejoin = await req('/api/guest/join', {
         method: 'POST',
         body: { tableLabel: 'T1', code: seat.json.session.code },
       });
       assert.equal(rejoin.status, 404);
 
+      // Export CSV & payments history
       const csv = await req('/api/admin/export?format=csv', { token: admin.token });
       assert.equal(csv.status, 200);
       assert.match(csv.text, /Paneer Tikka/);

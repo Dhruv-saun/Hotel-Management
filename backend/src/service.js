@@ -4,8 +4,8 @@ import { defaultPaymentProvider } from './payment.js';
 import {
   shouldAutoClose,
   adminCloseCheck,
-  selectEligibleChef,
-  splitItemsByStation,
+  selectChefForOrderStations,
+  combinedStationGroup,
   computeWaitQuote,
   isOrderLate,
   canEditOrCancelOrder,
@@ -297,6 +297,17 @@ export async function getGuestState(pool, sessionId) {
   };
 }
 
+async function syncPendingBillTotal(client, sessionId) {
+  const billRes = await client.query(
+    `SELECT id, payment_status FROM bills WHERE session_id = $1 FOR UPDATE`,
+    [sessionId]
+  );
+  if (billRes.rows.length > 0 && billRes.rows[0].payment_status === 'pending') {
+    const newTotal = await computeSessionTotal(client, sessionId);
+    await client.query(`UPDATE bills SET total = $1 WHERE id = $2`, [newTotal, billRes.rows[0].id]);
+  }
+}
+
 export async function placeGuestOrders(pool, sessionId, rawItems) {
   if (!Array.isArray(rawItems) || rawItems.length === 0) {
     throw new HttpError(400, 'Please add at least one item to your order.');
@@ -312,13 +323,14 @@ export async function placeGuestOrders(pool, sessionId, rawItems) {
     }
 
     const billCheck = await client.query(
-      `SELECT id FROM bills WHERE session_id = $1`,
+      `SELECT id, payment_status FROM bills WHERE session_id = $1`,
       [sessionId]
     );
-    if (billCheck.rows.length > 0) {
-      throw new HttpError(409, 'Bill has already been requested; new orders are closed for this session.');
+    if (billCheck.rows.length > 0 && billCheck.rows[0].payment_status === 'paid') {
+      throw new HttpError(409, 'Bill has already been paid; new orders are closed for this session.');
     }
 
+    // Aggregate quantities per menu_item_id for stock validation
     const qtyNeeded = new Map();
     const normalizedItems = [];
     for (const entry of rawItems) {
@@ -335,6 +347,7 @@ export async function placeGuestOrders(pool, sessionId, rawItems) {
       normalizedItems.push({ menuItemId, quantity, special_note: note });
     }
 
+    // Lock menu items in sorted id order to avoid deadlocks
     const itemIds = Array.from(qtyNeeded.keys()).sort((a, b) => a - b);
     const menuRes = await client.query(
       `SELECT * FROM menu_items WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`,
@@ -347,7 +360,10 @@ export async function placeGuestOrders(pool, sessionId, rawItems) {
       if (!item) throw new HttpError(404, `Menu item #${id} not found.`);
       if (item.blocked) throw new HttpError(409, `"${item.name}" is currently unavailable.`);
       if (item.stock_quantity < needed) {
-        throw new HttpError(409, `Only ${item.stock_quantity} left of "${item.name}".`);
+        throw new HttpError(
+          409,
+          `Only ${item.stock_quantity} left of "${item.name}".`
+        );
       }
     }
 
@@ -357,57 +373,67 @@ export async function placeGuestOrders(pool, sessionId, rawItems) {
       special_note: entry.special_note,
     }));
 
-    const groups = splitItemsByStation(enrichedItems);
+    // DECIDED 2026-12-25: Items placed together create ONE single order on the session's bill.
+    // Route to the least-loaded eligible on-duty chef covering ALL stations in this order
+    // (preserving the Tandoor rule: tandoor items never go to a non-tandoor chef).
+    const orderStations = enrichedItems.map((i) => i.menuItem.station);
     const chefs = await getChefsWithStations(client);
     const loads = await getChefLoads(client);
-
-    const createdOrderIds = [];
-    for (const group of groups) {
-      const chef = selectEligibleChef(chefs, group.station, loads);
-      if (!chef) {
-        throw new HttpError(503, `No chef is currently on duty for the "${group.station}" station. Please notify a waiter.`);
-      }
-      const chefLoad = loads[chef.id] || 0;
-      const totalQty = group.items.reduce((sum, i) => sum + i.quantity, 0);
-      const timeQuote = computeWaitQuote(chefLoad, totalQty);
-      const orderRes = await client.query(
-        `INSERT INTO orders (session_id, time_quote, status, assigned_chef_id, station_group)
-         VALUES ($1, $2, 'queued', $3, $4)
-         RETURNING id`,
-        [sessionId, timeQuote, chef.id, group.station]
+    const chef = selectChefForOrderStations(chefs, orderStations, loads);
+    if (!chef) {
+      const stationList = Array.from(new Set(orderStations.map(normalizeStation))).join(', ');
+      throw new HttpError(
+        503,
+        `No single chef is currently on duty covering station(s): ${stationList}. Please notify a waiter.`
       );
-      const orderId = orderRes.rows[0].id;
-      createdOrderIds.push(orderId);
-      loads[chef.id] = chefLoad + 1;
-      for (const line of group.items) {
-        await client.query(
-          `INSERT INTO order_items (order_id, menu_item_id, quantity, unit_price, special_note, locked)
-           VALUES ($1, $2, $3, $4, $5, FALSE)`,
-          [orderId, line.menuItem.id, line.quantity, line.menuItem.price, line.special_note]
-        );
-      }
     }
 
+    const chefLoad = loads[chef.id] || 0;
+    const totalQty = enrichedItems.reduce((sum, i) => sum + i.quantity, 0);
+    const timeQuote = computeWaitQuote(chefLoad, totalQty);
+    const stationGroup = combinedStationGroup(orderStations);
+
+    const orderRes = await client.query(
+      `INSERT INTO orders (session_id, time_quote, status, assigned_chef_id, station_group)
+       VALUES ($1, $2, 'queued', $3, $4)
+       RETURNING id`,
+      [sessionId, timeQuote, chef.id, stationGroup]
+    );
+    const orderId = orderRes.rows[0].id;
+
+    for (const line of enrichedItems) {
+      await client.query(
+        `INSERT INTO order_items (order_id, menu_item_id, quantity, unit_price, special_note, locked)
+         VALUES ($1, $2, $3, $4, $5, FALSE)`,
+        [orderId, line.menuItem.id, line.quantity, line.menuItem.price, line.special_note]
+      );
+    }
+
+    // Reserve stock in the same transaction (Rule 7.10)
     const changedMenuItems = [];
     for (const [id, needed] of qtyNeeded.entries()) {
       const upd = await client.query(
-        `UPDATE menu_items SET stock_quantity = stock_quantity - $1, updated_at = NOW() WHERE id = $2
+        `UPDATE menu_items
+         SET stock_quantity = stock_quantity - $1, updated_at = NOW()
+         WHERE id = $2
          RETURNING id, name, stock_quantity, blocked`,
         [needed, id]
       );
       changedMenuItems.push(upd.rows[0]);
     }
 
-    const orders = [];
-    for (const id of createdOrderIds) orders.push(await getOrderFull(client, id));
-    return { orders, changedMenuItems };
+    // Keep any existing pending bill total synchronized on the same bill
+    await syncPendingBillTotal(client, sessionId);
+
+    const order = await getOrderFull(client, orderId);
+    return { orders: [order], changedMenuItems };
   }, pool);
 }
 
 export async function editGuestOrderItem(pool, sessionId, orderId, itemId, { quantity, special_note }) {
   return withTx(async (client) => {
-    const billRes = await client.query(`SELECT id FROM bills WHERE session_id = $1`, [sessionId]);
-    const hasBill = billRes.rows.length > 0;
+    const billRes = await client.query(`SELECT id, payment_status FROM bills WHERE session_id = $1`, [sessionId]);
+    const billPaid = billRes.rows.length > 0 && billRes.rows[0].payment_status === 'paid';
 
     const orderRes = await client.query(
       `SELECT * FROM orders WHERE id = $1 AND session_id = $2 FOR UPDATE`,
@@ -416,7 +442,7 @@ export async function editGuestOrderItem(pool, sessionId, orderId, itemId, { qua
     if (orderRes.rows.length === 0) throw new HttpError(404, 'Order not found.');
     const order = orderRes.rows[0];
 
-    const check = canEditOrCancelOrder(order, hasBill);
+    const check = canEditOrCancelOrder(order, billPaid);
     if (!check.allowed) throw new HttpError(409, check.reason);
 
     const itemRes = await client.query(
@@ -430,7 +456,9 @@ export async function editGuestOrderItem(pool, sessionId, orderId, itemId, { qua
     let newQty = item.quantity;
     if (quantity !== undefined) {
       newQty = Number(quantity);
-      if (!Number.isInteger(newQty) || newQty < 1) throw new HttpError(400, 'Quantity must be at least 1.');
+      if (!Number.isInteger(newQty) || newQty < 1) {
+        throw new HttpError(400, 'Quantity must be at least 1.');
+      }
       const diff = newQty - item.quantity;
       if (diff !== 0) {
         const menuRes = await client.query(
@@ -440,32 +468,80 @@ export async function editGuestOrderItem(pool, sessionId, orderId, itemId, { qua
         const menuItem = menuRes.rows[0];
         if (diff > 0) {
           if (menuItem.blocked) throw new HttpError(409, `"${menuItem.name}" is unavailable.`);
-          if (menuItem.stock_quantity < diff) throw new HttpError(409, `Only ${menuItem.stock_quantity} more left of "${menuItem.name}".`);
+          if (menuItem.stock_quantity < diff) {
+            throw new HttpError(409, `Only ${menuItem.stock_quantity} more left of "${menuItem.name}".`);
+          }
         }
-        await client.query(`UPDATE menu_items SET stock_quantity = stock_quantity - $1, updated_at = NOW() WHERE id = $2`, [diff, item.menu_item_id]);
+        await client.query(
+          `UPDATE menu_items SET stock_quantity = stock_quantity - $1, updated_at = NOW() WHERE id = $2`,
+          [diff, item.menu_item_id]
+        );
       }
     }
 
-    const newNote = special_note !== undefined ? (special_note ? String(special_note).trim().slice(0, 200) : null) : item.special_note;
-    await client.query(`UPDATE order_items SET quantity = $1, special_note = $2 WHERE id = $3`, [newQty, newNote, itemId]);
+    const newNote =
+      special_note !== undefined
+        ? (special_note ? String(special_note).trim().slice(0, 200) : null)
+        : item.special_note;
+
+    await client.query(
+      `UPDATE order_items SET quantity = $1, special_note = $2 WHERE id = $3`,
+      [newQty, newNote, itemId]
+    );
+
+    await syncPendingBillTotal(client, sessionId);
     return getOrderFull(client, orderId);
   }, pool);
 }
 
 export async function cancelGuestOrder(pool, sessionId, orderId) {
   return withTx(async (client) => {
-    const billRes = await client.query(`SELECT id FROM bills WHERE session_id = $1`, [sessionId]);
-    if (billRes.rows.length > 0) throw new HttpError(409, 'Cannot cancel after the bill has been requested.');
+    const billRes = await client.query(`SELECT id, payment_status FROM bills WHERE session_id = $1`, [sessionId]);
+    if (billRes.rows.length > 0 && billRes.rows[0].payment_status === 'paid') {
+      throw new HttpError(409, 'Cannot cancel after the bill has been paid.');
+    }
+
+    // Atomic conditional UPDATE decides the cancel-vs-start race
     const upd = await client.query(
-      `UPDATE orders SET status = 'cancelled' WHERE id = $1 AND session_id = $2 AND status = 'queued' RETURNING id`,
+      `UPDATE orders
+       SET status = 'cancelled'
+       WHERE id = $1 AND session_id = $2 AND status = 'queued'
+       RETURNING id`,
       [orderId, sessionId]
     );
+
     if (upd.rows.length === 0) {
-      const exists = await client.query(`SELECT status FROM orders WHERE id = $1 AND session_id = $2`, [orderId, sessionId]);
+      const exists = await client.query(
+        `SELECT status FROM orders WHERE id = $1 AND session_id = $2`,
+        [orderId, sessionId]
+      );
       if (exists.rows.length === 0) throw new HttpError(404, 'Order not found.');
       throw new HttpError(409, 'Order cannot be cancelled because cooking has already started or it was closed.');
     }
+
     await returnStockForOrder(client, orderId);
+    await syncPendingBillTotal(client, sessionId);
+    return getOrderFull(client, orderId);
+  }, pool);
+}
+
+export async function voidQueuedOrderByStaff(pool, orderId, staffName, reason = '') {
+  return withTx(async (client) => {
+    const cleanReason = String(reason || `Voided by ${staffName}`).trim().slice(0, 200);
+    const upd = await client.query(
+      `UPDATE orders
+       SET status = 'cancelled', reject_reason = $2
+       WHERE id = $1 AND status = 'queued'
+       RETURNING id, session_id`,
+      [orderId, cleanReason]
+    );
+    if (upd.rows.length === 0) {
+      const exists = await client.query(`SELECT status FROM orders WHERE id = $1`, [orderId]);
+      if (exists.rows.length === 0) throw new HttpError(404, 'Order not found.');
+      throw new HttpError(409, 'Only queued orders can be voided.');
+    }
+    await returnStockForOrder(client, orderId);
+    await syncPendingBillTotal(client, upd.rows[0].session_id);
     return getOrderFull(client, orderId);
   }, pool);
 }
@@ -780,6 +856,88 @@ export async function helperHandoffOrder(pool, orderId, helperId) {
     throw new HttpError(409, 'Only ready orders can be handed to a waiter.');
   }
   return getOrderFull(pool, orderId);
+}
+
+// --- Chef -> Helper task requests ---
+export async function createHelperRequest(pool, chefId, message) {
+  const cleanMsg = String(message || '').trim().slice(0, 200);
+  if (!cleanMsg) throw new HttpError(400, 'Please enter what help you need.');
+  const res = await pool.query(
+    `INSERT INTO helper_requests (requested_by_id, message, status)
+     VALUES ($1, $2, 'open')
+     RETURNING *`,
+    [chefId, cleanMsg]
+  );
+  const staffRes = await pool.query(`SELECT name FROM staff WHERE id = $1`, [chefId]);
+  return {
+    ...res.rows[0],
+    requested_by_name: staffRes.rows[0]?.name || 'Chef',
+    accepted_by_name: null,
+  };
+}
+
+export async function listHelperRequests(pool) {
+  const res = await pool.query(
+    `SELECT hr.*, req.name AS requested_by_name, acc.name AS accepted_by_name
+     FROM helper_requests hr
+     JOIN staff req ON req.id = hr.requested_by_id
+     LEFT JOIN staff acc ON acc.id = hr.accepted_by_id
+     WHERE hr.status IN ('open', 'accepted')
+        OR hr.done_at > NOW() - INTERVAL '1 hour'
+     ORDER BY
+       CASE hr.status WHEN 'open' THEN 0 WHEN 'accepted' THEN 1 ELSE 2 END,
+       hr.created_at DESC
+     LIMIT 50`
+  );
+  return res.rows;
+}
+
+export async function acceptHelperRequest(pool, requestId, helperId) {
+  const upd = await pool.query(
+    `UPDATE helper_requests
+     SET status = 'accepted', accepted_by_id = $2, accepted_at = NOW()
+     WHERE id = $1 AND status = 'open'
+     RETURNING *`,
+    [requestId, helperId]
+  );
+  if (upd.rows.length === 0) {
+    const check = await pool.query(`SELECT status FROM helper_requests WHERE id = $1`, [requestId]);
+    if (check.rows.length === 0) throw new HttpError(404, 'Help request not found.');
+    throw new HttpError(409, 'Another helper has already accepted this request.');
+  }
+  const sRes = await pool.query(
+    `SELECT id, name FROM staff WHERE id = ANY($1::int[])`,
+    [[upd.rows[0].requested_by_id, helperId]]
+  );
+  const byId = new Map(sRes.rows.map((s) => [s.id, s.name]));
+  return {
+    ...upd.rows[0],
+    requested_by_name: byId.get(upd.rows[0].requested_by_id) || 'Chef',
+    accepted_by_name: byId.get(helperId) || 'Helper',
+  };
+}
+
+export async function completeHelperRequest(pool, requestId, helperId) {
+  const upd = await pool.query(
+    `UPDATE helper_requests
+     SET status = 'done', done_at = NOW(), accepted_by_id = COALESCE(accepted_by_id, $2)
+     WHERE id = $1 AND status IN ('open', 'accepted')
+     RETURNING *`,
+    [requestId, helperId]
+  );
+  if (upd.rows.length === 0) {
+    throw new HttpError(409, 'Help request is already done or not found.');
+  }
+  const sRes = await pool.query(
+    `SELECT id, name FROM staff WHERE id = ANY($1::int[])`,
+    [[upd.rows[0].requested_by_id, upd.rows[0].accepted_by_id]]
+  );
+  const byId = new Map(sRes.rows.map((s) => [s.id, s.name]));
+  return {
+    ...upd.rows[0],
+    requested_by_name: byId.get(upd.rows[0].requested_by_id) || 'Chef',
+    accepted_by_name: byId.get(upd.rows[0].accepted_by_id) || 'Helper',
+  };
 }
 
 export async function markOrderServed(pool, orderId) {

@@ -7,6 +7,8 @@ export default function Chef({ token, staff, onLogout }) {
   const [tab, setTab] = useState('queue');
   const [orders, setOrders] = useState([]);
   const [menuItems, setMenuItems] = useState([]);
+  const [helperRequests, setHelperRequests] = useState([]);
+  const [helpMsg, setHelpMsg] = useState('');
   const [stockDrafts, setStockDrafts] = useState({});
   const [rejectOrder, setRejectOrder] = useState(null);
   const [rejectReason, setRejectReason] = useState('Dish unavailable');
@@ -36,14 +38,25 @@ export default function Chef({ token, staff, onLogout }) {
     }
   }, [token]);
 
+  const loadHelperRequests = useCallback(async () => {
+    try {
+      const data = await apiFetch('/api/helper/requests', { token });
+      setHelperRequests(data.requests || []);
+    } catch (err) {
+      setError(err.message);
+    }
+  }, [token]);
+
   useEffect(() => {
     loadQueue();
     loadMenu();
+    loadHelperRequests();
     const socket = createSocket(token);
     socket.on('connect', () => {
       setReconnecting(false);
       loadQueue();
       loadMenu();
+      loadHelperRequests();
     });
     socket.on('disconnect', () => setReconnecting(true));
     socket.on('order:new', loadQueue);
@@ -55,8 +68,10 @@ export default function Chef({ token, staff, onLogout }) {
       loadQueue();
     });
     socket.on('menu:updated', loadMenu);
+    socket.on('helper_request:open', loadHelperRequests);
+    socket.on('helper_request:updated', loadHelperRequests);
     return () => socket.disconnect();
-  }, [token, loadQueue, loadMenu]);
+  }, [token, loadQueue, loadMenu, loadHelperRequests]);
 
   async function runOrderAction(orderId, action) {
     setError('');
@@ -122,6 +137,25 @@ export default function Chef({ token, staff, onLogout }) {
     }
   }
 
+  async function sendHelperRequest(message) {
+    const clean = String(message || '').trim();
+    if (!clean) return;
+    setError('');
+    setNotice('');
+    try {
+      await apiFetch('/api/chef/helper-requests', {
+        method: 'POST',
+        token,
+        body: { message: clean },
+      });
+      setHelpMsg('');
+      setNotice(`Sent request to helpers: "${clean}"`);
+      await loadHelperRequests();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   function ageMinutes(createdAt) {
     return Math.max(0, Math.floor((Date.now() - new Date(createdAt).getTime()) / 60000));
   }
@@ -154,6 +188,13 @@ export default function Chef({ token, staff, onLogout }) {
             onClick={() => setTab('stock')}
           >
             {t('chefFlow.stockTab')}
+          </button>
+          <button
+            type="button"
+            className={`tab ${tab === 'helpers' ? 'active' : ''}`}
+            onClick={() => setTab('helpers')}
+          >
+            Call Helper ({helperRequests.filter((r) => r.status !== 'done').length})
           </button>
         </div>
 
@@ -301,6 +342,66 @@ export default function Chef({ token, staff, onLogout }) {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {tab === 'helpers' && (
+          <div className="card">
+            <h2 style={{ margin: '0 0 8px', fontSize: '1.05rem' }}>Ask Kitchen Helpers for Prep Help</h2>
+            <p className="muted" style={{ margin: '0 0 12px' }}>
+              Tap a quick task or send a custom message to all kitchen helpers.
+            </p>
+            <div className="row-gap" style={{ marginBottom: 12 }}>
+              {['Chop onions', 'Make dough ready', 'Prep veggies', 'Clean station'].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() => sendHelperRequest(preset)}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendHelperRequest(helpMsg);
+              }}
+              className="row-gap"
+              style={{ marginBottom: 16 }}
+            >
+              <input
+                className="input"
+                style={{ flex: 1 }}
+                placeholder="e.g. Bring 2kg tomatoes, chop coriander..."
+                value={helpMsg}
+                onChange={(e) => setHelpMsg(e.target.value)}
+                required
+              />
+              <button type="submit" className="btn btn-primary">Send to Helpers</button>
+            </form>
+            {helperRequests.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>No helper requests sent yet.</p>
+            ) : (
+              <div className="data-table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr><th>Request</th><th>Status</th><th>Accepted by</th><th>Sent</th></tr>
+                  </thead>
+                  <tbody>
+                    {helperRequests.map((r) => (
+                      <tr key={r.id}>
+                        <td><strong>{r.message}</strong></td>
+                        <td><StatusBadge status={r.status === 'done' ? 'served' : r.status === 'accepted' ? 'cooking' : 'queued'} label={r.status} /></td>
+                        <td>{r.accepted_by_name || '—'}</td>
+                        <td className="muted">{new Date(r.created_at).toLocaleTimeString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 

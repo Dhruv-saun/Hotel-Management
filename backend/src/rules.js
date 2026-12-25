@@ -92,13 +92,60 @@ export function normalizeStation(station) {
 }
 
 /**
- * Rule 7.5 / 7.6 (open question: split baskets):
- * Group basket items by station so each resulting kitchen order goes to exactly one chef
- * assigned to that station. Kept as a clearly named pure function so it can be adjusted easily
- * once the owner confirms section 7.6.
+ * Rule 7.5 / 7.6 (DECIDED 2026-12-25):
+ * A basket placed together creates ONE single kitchen order on the table session's bill.
+ * To keep the Tandoor rule (7.3) intact, select the least-loaded eligible on-duty chef
+ * who covers ALL stations present in the order.
+ * If no single chef covers every station, fall back to the least-loaded chef covering
+ * the first non-general station (never routing specialised items to a general-only chef).
+ * Returns null if no eligible chef is on duty (HTTP 503).
  *
- * @param {Array<{ menuItem: { id: number, station: string }, quantity: number, special_note?: string }>} items
- * @returns {Array<{ station: string, items: typeof items }>}
+ * @param {Array<{ id: number, on_duty: boolean, stations: string[] }>} chefs
+ * @param {string[]} stations
+ * @param {Record<number, number>} loadByChefId
+ * @returns {{ id: number, on_duty: boolean, stations: string[] } | null}
+ */
+export function selectChefForOrderStations(chefs, stations, loadByChefId = {}) {
+  const uniqueStations = Array.from(new Set((stations || []).map(normalizeStation)));
+  if (uniqueStations.length === 0) return selectEligibleChef(chefs, DEFAULT_STATION, loadByChefId);
+  if (uniqueStations.length === 1) return selectEligibleChef(chefs, uniqueStations[0], loadByChefId);
+
+  const coveringAll = chefs.filter((c) => {
+    if (!c.on_duty || !Array.isArray(c.stations)) return false;
+    const chefStations = c.stations.map(normalizeStation);
+    return uniqueStations.every((st) => chefStations.includes(st));
+  });
+
+  if (coveringAll.length > 0) {
+    coveringAll.sort((a, b) => {
+      const loadA = Number(loadByChefId[a.id] ?? 0);
+      const loadB = Number(loadByChefId[b.id] ?? 0);
+      if (loadA !== loadB) return loadA - loadB;
+      return a.id - b.id;
+    });
+    return coveringAll[0];
+  }
+
+  return null;
+}
+
+/**
+ * Determine the display station_group label for a combined order.
+ * @param {string[]} stations
+ * @returns {string}
+ */
+export function combinedStationGroup(stations) {
+  const unique = Array.from(new Set((stations || []).map(normalizeStation)));
+  const special = unique.filter((s) => s !== DEFAULT_STATION);
+  if (special.length === 1) return special[0];
+  if (unique.length === 1) return unique[0];
+  if (special.length > 1) return special[0];
+  return DEFAULT_STATION;
+}
+
+/**
+ * Rule 7.5 / 7.6 (legacy helper kept exported for compatibility):
+ * Group basket items by station.
  */
 export function splitItemsByStation(items) {
   const groups = new Map();
@@ -143,14 +190,15 @@ export function isOrderLate(order, nowMs = Date.now()) {
 }
 
 /**
- * Rule 7.7: Edit or cancel is allowed only while the order is queued AND bill has not been requested.
+ * Rule 7.7 (DECIDED 2026-12-25): Edit or cancel is allowed until the cook accepts/starts
+ * the order (status === 'queued'), even if a bill was requested — unless the bill is already paid.
  * @param {{ status: string }} order
- * @param {boolean} hasBill
+ * @param {boolean} hasBillOrPaid - true when the bill is already paid
  * @returns {{ allowed: boolean, reason?: string }}
  */
-export function canEditOrCancelOrder(order, hasBill) {
-  if (hasBill) {
-    return { allowed: false, reason: 'Cannot edit or cancel after the bill has been requested.' };
+export function canEditOrCancelOrder(order, billPaid = false) {
+  if (billPaid) {
+    return { allowed: false, reason: 'Cannot edit or cancel after the bill has been paid.' };
   }
   if (!order || order.status !== 'queued') {
     return { allowed: false, reason: 'Order items are locked once cooking starts.' };

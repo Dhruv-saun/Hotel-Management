@@ -103,6 +103,23 @@ export default function Admin({ token, staff, onLogout }) {
     }
   }
 
+  async function voidOrder(orderId) {
+    setError('');
+    setNotice('');
+    try {
+      await apiFetch(`/api/staff/orders/${orderId}/void`, {
+        method: 'POST',
+        token,
+        body: { reason: 'Voided by admin' },
+      });
+      setNotice(`Order #${orderId} voided.`);
+      setSelectedTable(null);
+      await loadTables();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function collectPayment(sessionId, mode) {
     setError('');
     try {
@@ -637,7 +654,20 @@ export default function Admin({ token, staff, onLogout }) {
                   <ul style={{ margin: '0 0 12px', paddingLeft: 18 }}>
                     {selectedTable.orders.map((o) => (
                       <li key={o.id} style={{ marginBottom: 6 }}>
-                        <strong>#{o.id} ({o.station_group})</strong> — <StatusBadge status={o.status} /> · {o.chef_name}
+                        <div className="row">
+                          <span>
+                            <strong>#{o.id} ({o.station_group})</strong> — <StatusBadge status={o.status} /> · {o.chef_name}
+                          </span>
+                          {o.status === 'queued' && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-danger"
+                              onClick={() => voidOrder(o.id)}
+                            >
+                              Void
+                            </button>
+                          )}
+                        </div>
                       </li>
                     ))}
                   </ul>

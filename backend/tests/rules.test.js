@@ -5,6 +5,8 @@ import {
   adminCloseCheck,
   areAllOrdersDelivered,
   selectEligibleChef,
+  selectChefForOrderStations,
+  combinedStationGroup,
   splitItemsByStation,
   computeWaitQuote,
   isOrderLate,
@@ -109,7 +111,7 @@ describe('Station routing and Tandoor rule (Rules 7.2, 7.3, 7.4, 7.5)', () => {
     assert.equal(selectEligibleChef(chefs, 'pastry', {}), null);
   });
 
-  it('splits mixed baskets by station group (Rule 7.6)', () => {
+  it('splits mixed baskets by station group (legacy helper)', () => {
     const groups = splitItemsByStation([
       { menuItem: { id: 1, station: 'tandoor' }, quantity: 2 },
       { menuItem: { id: 2, station: 'general' }, quantity: 1 },
@@ -118,6 +120,14 @@ describe('Station routing and Tandoor rule (Rules 7.2, 7.3, 7.4, 7.5)', () => {
     assert.equal(groups.length, 2);
     assert.equal(groups.find((g) => g.station === 'tandoor')?.items.length, 2);
     assert.equal(groups.find((g) => g.station === 'general')?.items.length, 1);
+  });
+
+  it('routes combined mixed-station orders as ONE order to a chef covering all stations (decided 2026-12-25)', () => {
+    assert.equal(selectChefForOrderStations(chefs, ['tandoor', 'general'], { 1: 5, 2: 0 })?.id, 1);
+    assert.equal(selectChefForOrderStations(chefs, ['general'], { 1: 2, 2: 0 })?.id, 2);
+    assert.equal(selectChefForOrderStations(chefs, ['tandoor', 'pastry'], { 1: 0, 2: 0 }), null);
+    assert.equal(combinedStationGroup(['tandoor', 'general']), 'tandoor');
+    assert.equal(combinedStationGroup(['general']), 'general');
   });
 });
 
@@ -137,7 +147,7 @@ describe('Wait-time quote and late indicator (Rule 7.8)', () => {
 });
 
 describe('Locking, edit, cancel and rebalancing (Rules 7.4, 7.7)', () => {
-  it('allows edit/cancel only when queued and bill not requested', () => {
+  it('allows edit/cancel only when queued and bill is not paid (decided 2026-12-25)', () => {
     assert.equal(canEditOrCancelOrder({ status: 'queued' }, false).allowed, true);
     assert.equal(canEditOrCancelOrder({ status: 'cooking' }, false).allowed, false);
     assert.equal(canEditOrCancelOrder({ status: 'queued' }, true).allowed, false);

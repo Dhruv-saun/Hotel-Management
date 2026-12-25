@@ -264,7 +264,7 @@ export default function Guest() {
   }
 
   const sessionClosed = guestState?.session?.closed;
-  const hasBill = Boolean(guestState?.bill);
+  const billPaid = guestState?.bill?.payment_status === 'paid';
 
   return (
     <div>
@@ -396,7 +396,7 @@ export default function Guest() {
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
-                    disabled={!guestToken || hasBill}
+                    disabled={!guestToken || billPaid}
                     onClick={() => {
                       setSelectedItem(item);
                       setItemQty(1);
@@ -447,7 +447,7 @@ export default function Guest() {
                             {line.quantity}× {line.name} ({t('currency')}{Number(line.unit_price).toFixed(2)})
                             {line.special_note && <span className="muted"> — "{line.special_note}"</span>}
                           </span>
-                          {order.status === 'queued' && !hasBill && (
+                          {order.status === 'queued' && !billPaid && (
                             <button
                               type="button"
                               className="btn btn-sm btn-outline"
@@ -464,7 +464,7 @@ export default function Guest() {
                       </li>
                     ))}
                   </ul>
-                  {order.status === 'queued' && !hasBill && (
+                  {order.status === 'queued' && !billPaid && (
                     <button
                       type="button"
                       className="btn btn-sm btn-danger"
@@ -476,7 +476,7 @@ export default function Guest() {
                 </div>
               ))
             )}
-            {!hasBill && (
+            {!billPaid && (
               <button
                 type="button"
                 className="btn btn-outline btn-block"
@@ -599,7 +599,7 @@ export default function Guest() {
         <Modal title={t('guestFlow.cartTitle')} onClose={() => setShowCart(false)}>
           {distinctCartStations.size > 1 && (
             <div className="alert alert-info">
-              {t('guestFlow.splitOrderNotice', { count: distinctCartStations.size })}
+              All items placed together go as 1 single order on your table&apos;s bill.
             </div>
           )}
           <ul style={{ margin: '0 0 12px', paddingLeft: 18 }}>

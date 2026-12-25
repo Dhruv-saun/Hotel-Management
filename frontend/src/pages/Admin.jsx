@@ -166,12 +166,36 @@ export default function Admin({ token, staff, onLogout }) {
     }
   }
 
+  async function removeTable(tbl) {
+    setError('');
+    setNotice('');
+    try {
+      await apiFetch(`/api/admin/tables/${tbl.id}`, { method: 'DELETE', token });
+      setNotice(`Removed table ${tbl.label}.`);
+      await loadTables();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function addStaff(e) {
     e.preventDefault();
     setError('');
     try {
       await apiFetch('/api/admin/staff', { method: 'POST', token, body: newStaff });
       setNewStaff({ name: '', role: 'waiter', pin: '' });
+      await loadSetup();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function removeStaff(member) {
+    setError('');
+    setNotice('');
+    try {
+      await apiFetch(`/api/admin/staff/${member.id}`, { method: 'DELETE', token });
+      setNotice(`Removed ${member.name} (${member.role}).`);
       await loadSetup();
     } catch (err) {
       setError(err.message);
@@ -442,9 +466,16 @@ export default function Admin({ token, staff, onLogout }) {
                   <div className="qr-card" key={tbl.id}>
                     <QRCodeSVG value={tbl.qr_link} size={110} />
                     <div style={{ fontWeight: 700, marginTop: 6 }}>{tbl.label}</div>
-                    <div className="muted" style={{ fontSize: '0.72rem', wordBreak: 'break-all' }}>
+                    <div className="muted" style={{ fontSize: '0.72rem', wordBreak: 'break-all', marginBottom: 8 }}>
                       {tbl.qr_link}
                     </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger no-print"
+                      onClick={() => removeTable(tbl)}
+                    >
+                      Remove
+                    </button>
                   </div>
                 ))}
               </div>
@@ -485,7 +516,7 @@ export default function Admin({ token, staff, onLogout }) {
               <div className="data-table-wrap">
                 <table className="data-table">
                   <thead>
-                    <tr><th>Name</th><th>Role</th><th>Duty</th><th>Stations (Chefs)</th></tr>
+                    <tr><th>Name</th><th>Role</th><th>Duty</th><th>Stations (Chefs)</th><th>Action</th></tr>
                   </thead>
                   <tbody>
                     {staffList.map((member) => (
@@ -521,6 +552,16 @@ export default function Admin({ token, staff, onLogout }) {
                           ) : (
                             <span className="muted">—</span>
                           )}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            disabled={member.id === staff.id}
+                            onClick={() => removeStaff(member)}
+                          >
+                            Remove
+                          </button>
                         </td>
                       </tr>
                     ))}

@@ -7,22 +7,22 @@ const STAFF_USER_KEY = 'htm_staff_user';
 const guestTokenKey = (label) => `htm_guest_token_${String(label).toUpperCase()}`;
 
 export function getStaffToken() {
-  return localStorage.getItem(STAFF_TOKEN_KEY);
+  return sessionStorage.getItem(STAFF_TOKEN_KEY);
 }
 export function getStaffUser() {
   try {
-    return JSON.parse(localStorage.getItem(STAFF_USER_KEY) || 'null');
+    return JSON.parse(sessionStorage.getItem(STAFF_USER_KEY) || 'null');
   } catch {
     return null;
   }
 }
 export function saveStaffSession(token, staff) {
-  localStorage.setItem(STAFF_TOKEN_KEY, token);
-  localStorage.setItem(STAFF_USER_KEY, JSON.stringify(staff));
+  sessionStorage.setItem(STAFF_TOKEN_KEY, token);
+  sessionStorage.setItem(STAFF_USER_KEY, JSON.stringify(staff));
 }
 export function clearStaffSession() {
-  localStorage.removeItem(STAFF_TOKEN_KEY);
-  localStorage.removeItem(STAFF_USER_KEY);
+  sessionStorage.removeItem(STAFF_TOKEN_KEY);
+  sessionStorage.removeItem(STAFF_USER_KEY);
 }
 
 export function getGuestToken(label) {

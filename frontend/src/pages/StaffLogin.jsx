@@ -1,27 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { apiFetch } from '../api.js';
 import { t } from '../i18n/index.js';
 import { RoleHeader } from '../components/Shared.jsx';
 
 export default function StaffLogin({ onLogin, initialRole }) {
-  const [staffList, setStaffList] = useState([]);
-  const [selectedName, setSelectedName] = useState('');
+  const [name, setName] = useState('');
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    apiFetch('/api/staff')
-      .then((data) => {
-        const list = data.staff || [];
-        setStaffList(list);
-        const preferred = initialRole ? list.find((s) => s.role === initialRole) : list[0];
-        if (preferred) setSelectedName(preferred.name);
-      })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, [initialRole]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -30,7 +16,7 @@ export default function StaffLogin({ onLogin, initialRole }) {
     try {
       const data = await apiFetch('/api/auth/login', {
         method: 'POST',
-        body: { name: selectedName, pin },
+        body: { name: name.trim(), pin },
       });
       onLogin(data.token, data.staff);
     } catch (err) {
@@ -40,51 +26,52 @@ export default function StaffLogin({ onLogin, initialRole }) {
     }
   }
 
+  const subtitle = initialRole
+    ? `${t('appName')} · ${initialRole.charAt(0).toUpperCase() + initialRole.slice(1)}`
+    : t('appName');
+
   return (
     <div>
-      <RoleHeader title={t('staff.loginTitle')} subtitle={t('appName')} />
-      <main className="container-narrow" style={{ marginTop: 24 }}>
+      <RoleHeader title={t('staff.loginTitle')} subtitle={subtitle} />
+      <main className="container-narrow" style={{ marginTop: 28 }}>
         <div className="card">
-          <h2 style={{ margin: '0 0 12px' }}>{t('staff.loginTitle')}</h2>
+          <h2 style={{ margin: '0 0 6px' }}>{t('staff.loginTitle')}</h2>
+          <p className="muted" style={{ margin: '0 0 16px' }}>
+            Enter your staff name and PIN. Each browser tab keeps its own independent login.
+          </p>
           {error && <div className="alert alert-error">{error}</div>}
-          {loading ? (
-            <p className="muted">{t('loading')}</p>
-          ) : (
-            <form onSubmit={handleSubmit}>
-              <div className="field">
-                <label htmlFor="staff-name">{t('staff.selectName')}</label>
-                <select
-                  id="staff-name"
-                  className="select"
-                  value={selectedName}
-                  onChange={(e) => setSelectedName(e.target.value)}
-                  required
-                >
-                  {staffList.map((s) => (
-                    <option key={s.id} value={s.name}>
-                      {s.name} ({s.role}) {s.on_duty ? '' : '· Off duty'}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="staff-pin">{t('staff.pinLabel')}</label>
-                <input
-                  id="staff-pin"
-                  type="password"
-                  inputMode="numeric"
-                  className="input"
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value)}
-                  placeholder="Enter PIN"
-                  required
-                />
-              </div>
-              <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
-                {submitting ? t('loading') : t('staff.signIn')}
-              </button>
-            </form>
-          )}
+          <form onSubmit={handleSubmit}>
+            <div className="field">
+              <label htmlFor="staff-name">Staff name</label>
+              <input
+                id="staff-name"
+                type="text"
+                className="input"
+                autoComplete="username"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Admin"
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="staff-pin">{t('staff.pinLabel')}</label>
+              <input
+                id="staff-pin"
+                type="password"
+                inputMode="numeric"
+                autoComplete="current-password"
+                className="input"
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                placeholder="Enter PIN"
+                required
+              />
+            </div>
+            <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
+              {submitting ? t('loading') : t('staff.signIn')}
+            </button>
+          </form>
         </div>
       </main>
     </div>

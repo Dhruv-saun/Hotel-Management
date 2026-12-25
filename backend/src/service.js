@@ -1263,6 +1263,33 @@ export async function updateStaff(pool, staffId, { name, on_duty, pin }) {
   return res.rows[0];
 }
 
+export async function deleteStaff(pool, staffId, requestingAdminId) {
+  if (staffId === requestingAdminId) {
+    throw new HttpError(409, 'You cannot remove your own admin account.');
+  }
+  const curRes = await pool.query(`SELECT id, name, role FROM staff WHERE id = $1`, [staffId]);
+  if (curRes.rows.length === 0) throw new HttpError(404, 'Staff member not found.');
+
+  const activeOrders = await pool.query(
+    `SELECT COUNT(*)::int AS cnt FROM orders
+     WHERE assigned_chef_id = $1 AND status IN ('queued', 'cooking', 'ready')`,
+    [staffId]
+  );
+  if (activeOrders.rows[0].cnt > 0) {
+    throw new HttpError(409, 'Cannot remove this chef while they have active orders in the queue.');
+  }
+
+  try {
+    await pool.query(`DELETE FROM staff WHERE id = $1`, [staffId]);
+    return { removed: curRes.rows[0] };
+  } catch (err) {
+    if (err.code === '23503') {
+      throw new HttpError(409, 'Cannot remove staff with past order history. Toggle them Off Duty instead.');
+    }
+    throw err;
+  }
+}
+
 export async function createTable(pool, label, publicUrl = config.publicUrl) {
   const cleanLabel = String(label || '').trim().toUpperCase();
   if (!cleanLabel) throw new HttpError(400, 'Table label is required.');
@@ -1277,6 +1304,29 @@ export async function createTable(pool, label, publicUrl = config.publicUrl) {
     return res.rows[0];
   } catch (err) {
     if (err.code === '23505') throw new HttpError(409, `Table ${cleanLabel} already exists.`);
+    throw err;
+  }
+}
+
+export async function deleteTable(pool, tableId) {
+  const curRes = await pool.query(`SELECT id, label FROM restaurant_tables WHERE id = $1`, [tableId]);
+  if (curRes.rows.length === 0) throw new HttpError(404, 'Table not found.');
+
+  const openRes = await pool.query(
+    `SELECT id FROM table_sessions WHERE table_id = $1 AND close_time IS NULL`,
+    [tableId]
+  );
+  if (openRes.rows.length > 0) {
+    throw new HttpError(409, 'Cannot remove a table with an open session. Close the table first.');
+  }
+
+  try {
+    await pool.query(`DELETE FROM restaurant_tables WHERE id = $1`, [tableId]);
+    return { removed: curRes.rows[0] };
+  } catch (err) {
+    if (err.code === '23503') {
+      throw new HttpError(409, 'Cannot remove a table that has past session history.');
+    }
     throw err;
   }
 }

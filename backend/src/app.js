@@ -111,13 +111,9 @@ export function createApp(options = {}) {
     res.json({ table });
   }));
 
-  // --- Staff Directory (names/roles only for login dropdown) & Auth ---
-  app.get('/api/staff', asyncHandler(async (req, res) => {
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
-    const payload = verifyToken(token);
-    const isAdmin = payload?.typ === 'staff' && payload.role === 'admin';
-    const staff = await svc.listStaff(pool, { includeStations: isAdmin });
+  // --- Staff Directory (authenticated Admin only so login screen never leaks staff list) & Auth ---
+  app.get('/api/staff', requireStaff, requireRole('admin'), asyncHandler(async (_req, res) => {
+    const staff = await svc.listStaff(pool, { includeStations: true });
     res.json({ staff });
   }));
 
@@ -487,6 +483,12 @@ export function createApp(options = {}) {
     res.status(201).json({ table });
   }));
 
+  app.delete('/api/admin/tables/:id', requireStaff, requireRole('admin'), asyncHandler(async (req, res) => {
+    const result = await svc.deleteTable(pool, Number(req.params.id));
+    emitTablesUpdated();
+    res.json(result);
+  }));
+
   app.post('/api/admin/staff', requireStaff, requireRole('admin'), asyncHandler(async (req, res) => {
     const staff = await svc.createStaff(pool, req.body || {});
     res.status(201).json({ staff });
@@ -495,6 +497,12 @@ export function createApp(options = {}) {
   app.patch('/api/admin/staff/:id', requireStaff, requireRole('admin'), asyncHandler(async (req, res) => {
     const staff = await svc.updateStaff(pool, Number(req.params.id), req.body || {});
     res.json({ staff });
+  }));
+
+  app.delete('/api/admin/staff/:id', requireStaff, requireRole('admin'), asyncHandler(async (req, res) => {
+    const result = await svc.deleteStaff(pool, Number(req.params.id), req.staff.id);
+    emitMenuUpdated();
+    res.json(result);
   }));
 
   app.get('/api/admin/stations', requireStaff, requireRole('admin'), asyncHandler(async (_req, res) => {

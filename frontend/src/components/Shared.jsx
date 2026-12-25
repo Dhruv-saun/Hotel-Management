@@ -8,15 +8,153 @@ export function StatusBadge({ status, label }) {
   return <span className={`badge badge-${normalized}`}>{label || status}</span>;
 }
 
-export function RoleHeader({ title, subtitle, staff, onLogout, token, children }) {
+export function KpiCard({ icon, tone = 'green', value, label }) {
+  return (
+    <div className="kpi-card">
+      <div className={`kpi-icon kpi-icon-${tone}`} aria-hidden="true">{icon}</div>
+      <div>
+        <div className="kpi-value">{value}</div>
+        <div className="kpi-label">{label}</div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Glassmorphism sidebar shell used by all staff roles (Admin, Waiter, Chef, Helper).
+ * Responsive: full glass sidebar on desktop, slim icon rail on tablet, bottom nav on phone.
+ */
+export function StaffShell({
+  title,
+  subtitle,
+  staff,
+  token,
+  onLogout,
+  navItems = [],
+  activeNav,
+  onSelectNav,
+  headerRight,
+  reconnecting = false,
+  children,
+}) {
+  const [showPinModal, setShowPinModal] = useState(false);
+  const initial = (staff?.name || 'S').trim().charAt(0).toUpperCase();
+
+  return (
+    <div className="staff-shell">
+      <aside className="glass-sidebar no-print" aria-label="Workspace navigation">
+        <Link to="/" className="sidebar-brand">
+          <span className="brand-mark">H</span>
+          <div className="sidebar-brand-text">
+            <strong>Hotel Table Manager</strong>
+            <span>Dehradun Pilot</span>
+          </div>
+        </Link>
+
+        <div className="sidebar-section-label">Workspace</div>
+        <nav className="sidebar-nav">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`sidebar-link ${activeNav === item.id ? 'active' : ''}`}
+              onClick={() => onSelectNav(item.id)}
+              title={item.label}
+            >
+              <span className="sidebar-link-main">
+                <span className="sidebar-icon" aria-hidden="true">{item.icon}</span>
+                <span className="sidebar-link-label">{item.label}</span>
+              </span>
+              {item.badge > 0 && <span className="sidebar-badge">{item.badge}</span>}
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="live-indicator">
+            <span className="live-dot" style={reconnecting ? { background: '#f59e0b' } : undefined} />
+            <span className="live-indicator-text">
+              {reconnecting ? 'Reconnecting…' : 'Live updates on'}
+            </span>
+          </div>
+
+          <div className="sidebar-user">
+            <div className="avatar-circle">{initial}</div>
+            <div className="sidebar-user-meta">
+              <strong>{staff?.name || 'Staff'}</strong>
+              <span>{staff?.role || 'staff'}</span>
+            </div>
+          </div>
+
+          {token && (
+            <button type="button" className="sidebar-btn" onClick={() => setShowPinModal(true)} title={t('changePin')}>
+              <span aria-hidden="true">🔑</span>
+              <span className="sidebar-btn-label">{t('changePin')}</span>
+            </button>
+          )}
+          <button type="button" className="sidebar-btn" onClick={onLogout} title={t('logout')}>
+            <span aria-hidden="true">↪</span>
+            <span className="sidebar-btn-label">{t('logout')}</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="staff-main">
+        <div className="page-topbar no-print">
+          <div>
+            <h1>{title}</h1>
+            {subtitle && <div className="subtitle">{subtitle}</div>}
+          </div>
+          {headerRight && <div className="row-gap">{headerRight}</div>}
+        </div>
+        {reconnecting && <div className="alert alert-warn">{t('reconnecting')}</div>}
+        {children}
+      </main>
+
+      {/* Mobile bottom nav */}
+      <nav className="mobile-bottom-nav no-print" aria-label="Mobile navigation">
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`mobile-nav-btn ${activeNav === item.id ? 'active' : ''}`}
+            onClick={() => onSelectNav(item.id)}
+          >
+            <span style={{ fontSize: '1.15rem' }} aria-hidden="true">{item.icon}</span>
+            <span>{item.shortLabel || item.label}</span>
+            {item.badge > 0 && (
+              <span className="sidebar-badge" style={{ position: 'absolute', top: 0, right: 2, minWidth: 16, height: 16, fontSize: '0.6rem' }}>
+                {item.badge}
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
+
+      {showPinModal && <ChangePinModal token={token} onClose={() => setShowPinModal(false)} />}
+    </div>
+  );
+}
+
+export function RoleHeader({ title, subtitle, staff, onLogout, token, tableBadge, children }) {
   const [showPinModal, setShowPinModal] = useState(false);
 
   return (
     <>
       <header className="app-header">
-        <div>
-          <h1>{title}</h1>
-          {subtitle && <div className="subtitle">{subtitle}</div>}
+        <div className="app-header-left">
+          <Link to="/" className="brand-mark" aria-label="Home">H</Link>
+          {tableBadge ? (
+            <div className="table-pill-header">
+              <span className="table-pill-code">{tableBadge}</span>
+              <span>{subtitle || title}</span>
+            </div>
+          ) : (
+            <div>
+              <h1>{title}</h1>
+              {subtitle && <div className="subtitle">{subtitle}</div>}
+            </div>
+          )}
         </div>
         <div className="header-actions">
           {children}
@@ -36,9 +174,7 @@ export function RoleHeader({ title, subtitle, staff, onLogout, token, children }
           )}
         </div>
       </header>
-      {showPinModal && (
-        <ChangePinModal token={token} onClose={() => setShowPinModal(false)} />
-      )}
+      {showPinModal && <ChangePinModal token={token} onClose={() => setShowPinModal(false)} />}
     </>
   );
 }
@@ -48,7 +184,7 @@ export function Modal({ title, onClose, children, large = false }) {
     <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={onClose}>
       <div className={`modal ${large ? 'modal-lg' : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ marginBottom: 12 }}>
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{title}</h2>
+          <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{title}</h2>
           <button type="button" className="btn btn-sm btn-outline" onClick={onClose} aria-label="Close">
             ✕
           </button>

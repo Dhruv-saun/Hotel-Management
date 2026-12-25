@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch, createSocket } from '../api.js';
 import { t } from '../i18n/index.js';
-import { RoleHeader, StatusBadge } from '../components/Shared.jsx';
+import { KpiCard, StaffShell, StatusBadge } from '../components/Shared.jsx';
 
 export default function Waiter({ token, staff, onLogout }) {
+  const [nav, setNav] = useState('overview');
   const [tables, setTables] = useState([]);
   const [calls, setCalls] = useState([]);
   const [readyOrders, setReadyOrders] = useState([]);
@@ -51,10 +52,7 @@ export default function Waiter({ token, staff, onLogout }) {
     setError('');
     setNotice('');
     try {
-      const res = await apiFetch(`/api/waiter/tables/${tableId}/seat`, {
-        method: 'POST',
-        token,
-      });
+      const res = await apiFetch(`/api/waiter/tables/${tableId}/seat`, { method: 'POST', token });
       setNotice(`Table ${res.session.table_label} seated! Give guest code: ${res.session.code}`);
       await loadAll();
     } catch (err) {
@@ -77,9 +75,7 @@ export default function Waiter({ token, staff, onLogout }) {
     setError('');
     try {
       const res = await apiFetch(`/api/waiter/orders/${orderId}/served`, { method: 'POST', token });
-      if (res.autoClosed) {
-        setNotice('Order delivered and UPI table auto-closed!');
-      }
+      if (res.autoClosed) setNotice('Order delivered and UPI table auto-closed!');
       await loadAll();
     } catch (err) {
       setError(err.message);
@@ -101,136 +97,178 @@ export default function Waiter({ token, staff, onLogout }) {
     }
   }
 
-  return (
-    <div>
-      <RoleHeader
-        title={t('waiterFlow.title')}
-        subtitle={staff.name}
-        staff={staff}
-        token={token}
-        onLogout={onLogout}
-      />
-      <main className="container">
-        {reconnecting && <div className="alert alert-warn">{t('reconnecting')}</div>}
-        {error && <div className="alert alert-error">{error}</div>}
-        {notice && <div className="alert alert-success">{notice}</div>}
+  const occupiedCount = tables.filter((tbl) => tbl.open_session).length;
+  const freeCount = tables.length - occupiedCount;
 
-        <section className="card">
-          <h2 style={{ margin: '0 0 10px', fontSize: '1.05rem' }}>
-            {t('waiterFlow.callsTitle')} ({calls.length})
-          </h2>
-          {calls.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>{t('waiterFlow.noCalls')}</p>
-          ) : (
-            <div className="grid-2">
-              {calls.map((c) => (
-                <div
-                  key={c.id}
-                  className="card"
-                  style={c.escalated ? { borderColor: 'var(--red)', background: 'var(--red-soft)' } : undefined}
-                >
-                  <div className="row" style={{ marginBottom: 8 }}>
-                    <strong>Table {c.table_label}</strong>
-                    {c.escalated && <StatusBadge status="escalated" label={t('waiterFlow.escalated')} />}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-block"
-                    onClick={() => acceptCall(c.id)}
-                  >
-                    {t('waiterFlow.accept')}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+  const navItems = [
+    { id: 'overview', icon: '⊞', label: 'Overview', shortLabel: 'Home' },
+    { id: 'calls', icon: '🔔', label: 'Help calls', shortLabel: 'Calls', badge: calls.length },
+    { id: 'deliver', icon: '🍽️', label: 'Deliver', shortLabel: 'Deliver', badge: readyOrders.length },
+    { id: 'tables', icon: '🪑', label: 'Tables', shortLabel: 'Tables' },
+  ];
 
-        <section className="card">
-          <h2 style={{ margin: '0 0 10px', fontSize: '1.05rem' }}>
-            {t('waiterFlow.readyTitle')} ({readyOrders.length})
-          </h2>
-          {readyOrders.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>{t('waiterFlow.noReady')}</p>
-          ) : (
-            <div className="grid-2">
-              {readyOrders.map((order) => (
-                <div key={order.id} className="card">
-                  <div className="row" style={{ marginBottom: 6 }}>
-                    <strong>Table {order.table_label} · #{order.id}</strong>
-                    <StatusBadge status="ready" />
-                  </div>
-                  {order.handed_off_at && (
-                    <div className="muted" style={{ marginBottom: 6, color: 'var(--green)' }}>
-                      ✓ {t('waiterFlow.handedOff')}
-                    </div>
-                  )}
-                  <ul style={{ margin: '0 0 10px', paddingLeft: 18 }}>
-                    {order.items.map((item) => (
-                      <li key={item.id}>{item.quantity}× {item.name}</li>
-                    ))}
-                  </ul>
-                  <button
-                    type="button"
-                    className="btn btn-success btn-block"
-                    onClick={() => markServed(order.id)}
-                  >
-                    {t('waiterFlow.delivered')}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="card">
-          <h2 style={{ margin: '0 0 10px', fontSize: '1.05rem' }}>{t('waiterFlow.tablesTitle')}</h2>
-          <div className="grid-tables">
-            {tables.map((tbl) => (
-              <div
-                key={tbl.id}
-                className={`table-tile status-${tbl.dashboard_status} ${tbl.has_escalated_call ? 'escalated' : ''}`}
-              >
-                <div className="row">
-                  <strong>{tbl.label}</strong>
-                  <StatusBadge status={tbl.dashboard_status} />
-                </div>
-                {!tbl.open_session ? (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    onClick={() => seatTable(tbl.id)}
-                  >
-                    {t('waiterFlow.seatTable')}
-                  </button>
-                ) : (
-                  <>
-                    <div>
-                      <span className="muted">{t('waiterFlow.tableCode')}: </span>
-                      <span className="code-display" style={{ fontSize: '1.05rem', padding: '2px 8px' }}>
-                        {tbl.open_session.code}
-                      </span>
-                    </div>
-                    <div className="muted">Total: {t('currency')}{tbl.running_total}</div>
-                    {tbl.bill && tbl.bill.payment_status === 'pending' && tbl.bill.payment_mode !== 'upi' && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-success"
-                        onClick={() => collectPayment(tbl.open_session.id, tbl.bill.payment_mode)}
-                      >
-                        {t('waiterFlow.collect', { mode: tbl.bill.payment_mode.toUpperCase() })}
-                      </button>
-                    )}
-                    {tbl.bill && tbl.bill.payment_status === 'paid' && (
-                      <StatusBadge status="paid" label={`${tbl.bill.payment_mode} paid`} />
-                    )}
-                  </>
-                )}
+  const renderCalls = () => (
+    <section className="card">
+      <div className="row" style={{ marginBottom: 10 }}>
+        <strong>🔔 {t('waiterFlow.callsTitle')}</strong>
+        <span className="sidebar-badge" style={{ background: calls.length ? 'var(--red)' : 'var(--text-muted)' }}>
+          {calls.length}
+        </span>
+      </div>
+      {calls.length === 0 ? (
+        <div className="empty-dashed">{t('waiterFlow.noCalls')}</div>
+      ) : (
+        <div style={{ display: 'grid', gap: 10 }}>
+          {calls.map((c) => (
+            <div
+              key={c.id}
+              className="card"
+              style={{
+                padding: 14,
+                boxShadow: 'none',
+                borderColor: c.escalated ? 'var(--red)' : 'var(--border)',
+                background: c.escalated ? 'var(--red-soft)' : 'var(--surface)',
+              }}
+            >
+              <div className="row" style={{ marginBottom: 8 }}>
+                <strong>Table <span className="display-font">{c.table_label}</span></strong>
+                {c.escalated && <StatusBadge status="escalated" label={t('waiterFlow.escalated')} />}
               </div>
-            ))}
+              <div className="muted" style={{ marginBottom: 10 }}>Guest is asking for a waiter</div>
+              <button type="button" className="btn btn-primary btn-block" onClick={() => acceptCall(c.id)}>
+                {t('waiterFlow.accept')}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+
+  const renderReady = () => (
+    <section className="card">
+      <div className="row" style={{ marginBottom: 10 }}>
+        <strong>🍽️ {t('waiterFlow.readyTitle')}</strong>
+        <span className="sidebar-badge" style={{ background: readyOrders.length ? 'var(--primary)' : 'var(--text-muted)' }}>
+          {readyOrders.length}
+        </span>
+      </div>
+      {readyOrders.length === 0 ? (
+        <div className="empty-dashed">{t('waiterFlow.noReady')}</div>
+      ) : (
+        <div style={{ display: 'grid', gap: 10 }}>
+          {readyOrders.map((order) => (
+            <div key={order.id} className="card ticket-card-ready" style={{ padding: 14, boxShadow: 'none' }}>
+              <div className="row" style={{ marginBottom: 6 }}>
+                <strong>Table <span className="display-font">{order.table_label}</span> #{order.id}</strong>
+                <StatusBadge status="ready" />
+              </div>
+              {order.handed_off_at && (
+                <div className="muted" style={{ marginBottom: 6, color: 'var(--green)', fontWeight: 600 }}>
+                  ✓ {t('waiterFlow.handedOff')}
+                </div>
+              )}
+              <ul style={{ margin: '0 0 10px', padding: 0, listStyle: 'none', display: 'grid', gap: 5 }}>
+                {order.items.map((item) => (
+                  <li key={item.id} style={{ background: 'var(--surface-warm)', padding: '6px 9px', borderRadius: 8, fontSize: '0.86rem' }}>
+                    <strong style={{ color: 'var(--primary)' }}>{item.quantity}×</strong> {item.name}
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className="btn btn-success btn-block" onClick={() => markServed(order.id)}>
+                {t('waiterFlow.delivered')}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+
+  const renderTables = () => (
+    <section className="card">
+      <div className="row" style={{ marginBottom: 12 }}>
+        <strong>{t('waiterFlow.tablesTitle')} ({tables.length})</strong>
+        <span className="muted">{occupiedCount} occupied · {freeCount} free</span>
+      </div>
+      <div className="grid-tables">
+        {tables.map((tbl) => (
+          <div
+            key={tbl.id}
+            className={`table-tile status-${tbl.dashboard_status} ${tbl.has_escalated_call ? 'escalated' : ''}`}
+          >
+            <div className="row">
+              <strong className="display-font" style={{ fontSize: '1.1rem' }}>{tbl.label}</strong>
+              <StatusBadge status={tbl.dashboard_status} />
+            </div>
+            {!tbl.open_session ? (
+              <>
+                <div className="muted">Ready for guests</div>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => seatTable(tbl.id)}>
+                  {t('waiterFlow.seatTable')}
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="row">
+                  <span className="muted">{t('waiterFlow.tableCode')}</span>
+                  <span className="code-display">{tbl.open_session.code}</span>
+                </div>
+                <div className="price">{t('currency')}{tbl.running_total}</div>
+                {tbl.bill && tbl.bill.payment_status === 'pending' && tbl.bill.payment_mode !== 'upi' && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-success"
+                    onClick={() => collectPayment(tbl.open_session.id, tbl.bill.payment_mode)}
+                  >
+                    {t('waiterFlow.collect', { mode: tbl.bill.payment_mode.toUpperCase() })}
+                  </button>
+                )}
+                {tbl.bill && tbl.bill.payment_status === 'paid' && (
+                  <StatusBadge status="paid" label={`${tbl.bill.payment_mode} paid`} />
+                )}
+              </>
+            )}
           </div>
-        </section>
-      </main>
-    </div>
+        ))}
+      </div>
+    </section>
+  );
+
+  return (
+    <StaffShell
+      title={t('waiterFlow.title')}
+      subtitle={`${staff.name} · floor control`}
+      staff={staff}
+      token={token}
+      onLogout={onLogout}
+      navItems={navItems}
+      activeNav={nav}
+      onSelectNav={setNav}
+      reconnecting={reconnecting}
+    >
+      {error && <div className="alert alert-error">{error}</div>}
+      {notice && <div className="alert alert-success">{notice}</div>}
+
+      <div className="kpi-grid">
+        <KpiCard icon="🔔" tone="red" value={calls.length} label="Open help calls" />
+        <KpiCard icon="🍽️" tone="green" value={readyOrders.length} label="Ready to deliver" />
+        <KpiCard icon="👥" tone="blue" value={occupiedCount} label="Tables occupied" />
+        <KpiCard icon="✓" tone="amber" value={freeCount} label="Tables free" />
+      </div>
+
+      {nav === 'overview' && (
+        <div className="payments-split" style={{ gridTemplateColumns: 'minmax(0, 360px) minmax(0, 1fr)' }}>
+          <div style={{ display: 'grid', gap: 16 }}>
+            {renderCalls()}
+            {renderReady()}
+          </div>
+          {renderTables()}
+        </div>
+      )}
+      {nav === 'calls' && renderCalls()}
+      {nav === 'deliver' && renderReady()}
+      {nav === 'tables' && renderTables()}
+    </StaffShell>
   );
 }

@@ -71,6 +71,7 @@ export function createApp(options = {}) {
 
   const emitTablesUpdated = () => {
     io.to('admin').to('waiter').emit('table:updated', { at: Date.now() });
+    io.to('menu').emit('table:status_changed', { at: Date.now() });
   };
 
   const escalator = new WaiterCallEscalator({

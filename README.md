@@ -6,6 +6,17 @@ QR-based table ordering and kitchen-queue web app for a restaurant / hotel dinin
 
 ---
 
+## Design Links (Figma)
+
+- [Feature map (FigJam)](https://www.figma.com/board/G8EXrNoxUDj2B6yFCdJW0w/QR-Restaurant-Ordering---Feature-Map?t=hb4ATLeqgXrR5MHC-0&fuid=1696430904168087890)
+- [Wireframes](https://www.figma.com/design/Qu9AeGkkj1zut8nzKCpWmp/Hotel-Table-Manager-%E2%80%93-Wireframes?node-id=0-1&p=f&t=YK6aZKJeR2tMK4HF-0)
+- [High-fidelity prototype](https://www.figma.com/proto/q6XX5DGxJlgnxtJvsi7GCV/Hotel-Table-Manager-%E2%80%93-High-Fidelity-Prototype?node-id=1-3&prev-plan-id=1696430907615865718&prev-plan-type=team&prev-selected-view=recentsAndSharing&prev-tab=recently-viewed)
+- [User flow](https://www.figma.com/board/R4lhGT06lzLVmGy7vbIhXA/userflow?node-id=0-1&p=f&t=sPF4ERjUTZ7pDyxM-0)
+
+Design/spec documents: [`ANTIGRAVITY_SPEC.md`](docs/ANTIGRAVITY_SPEC.md), `data-models.docx`, `features-table.docx`.
+
+---
+
 ## Architecture & Tech Stack
 
 | Layer | Technology |
@@ -61,6 +72,7 @@ frontend/
       Admin.jsx               Table dashboard, close cash/card, setup (tables/staff/stations/menu/QRs), payments, alerts, CSV/XLSX export
   src/tests/app.test.jsx      Vitest + Testing Library frontend tests
 docs/
+  ANTIGRAVITY_SPEC.md         Original build specification
   ASSUMPTIONS.md              Documented assumptions
   OPEN_QUESTIONS.md           Open decisions pending owner confirmation
 ```
@@ -182,7 +194,10 @@ See `.env.example` for the full list. Key variables:
 
 - **Tandoor rule (7.3):** `Chef Vikram (Tandoor)` is seeded with `tandoor`, `general`, and `grill` stations; `Chef Asha (General)` has `general`. Tandoor orders **never** go to a non-tandoor chef. General orders go to the least-loaded eligible chef (tandoor chef included).
 - **One chef per order (7.2):** Each order has `assigned_chef_id NOT NULL` and emits `order:new` only to `chef:<id>`.
-- **Split baskets (7.6 — pending owner confirmation):** Mixed-station baskets split into one order per station group on the same bill (`splitItemsByStation` in `backend/src/rules.js`).
+- **One order per checkout (7.6, decided):** Items placed together form a single order on the table's bill; later additions create a new order on the same bill. Mixed-station orders go to an eligible chef covering all stations. See `docs/OPEN_QUESTIONS.md`.
+- **Staff void (7.12):** `POST /api/staff/orders/:id/void` (waiter/admin, queued orders only), exposed in the Admin table detail modal.
+- **Chef-helper requests:** Chefs send live prep requests to helpers (`/api/chef/helper-requests`), who accept and mark them done (`/api/helper/requests/...`).
+- **Per-tab staff logins:** Each browser tab keeps its own staff session via the private `/staff` login form.
 - **Table closing (7.1):**
   - **UPI:** Auto-closes only when `payment_status = 'paid'` **and** all orders are delivered/terminal. Admin cannot close UPI tables.
   - **Cash/Card:** Admin closes only when paid **and** all orders are delivered/terminal.

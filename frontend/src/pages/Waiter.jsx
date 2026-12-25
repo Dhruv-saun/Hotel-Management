@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch, createSocket } from '../api.js';
 import { t } from '../i18n/index.js';
-import { RoleHeader, StatusBadge } from '../components/Shared.jsx';
+import { StaffShell, StatusBadge, Icon } from '../components/Shared.jsx';
 
 export default function Waiter({ token, staff, onLogout }) {
   const [tables, setTables] = useState([]);
@@ -10,6 +10,7 @@ export default function Waiter({ token, staff, onLogout }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reconnecting, setReconnecting] = useState(false);
+  const [view, setView] = useState('overview');
 
   const loadAll = useCallback(async () => {
     try {
@@ -101,136 +102,163 @@ export default function Waiter({ token, staff, onLogout }) {
     }
   }
 
-  return (
-    <div>
-      <RoleHeader
-        title={t('waiterFlow.title')}
-        subtitle={staff.name}
-        staff={staff}
-        token={token}
-        onLogout={onLogout}
-      />
-      <main className="container">
-        {reconnecting && <div className="alert alert-warn">{t('reconnecting')}</div>}
-        {error && <div className="alert alert-error">{error}</div>}
-        {notice && <div className="alert alert-success">{notice}</div>}
+  const occupied = tables.filter((x) => x.open_session).length;
+  const nav = [
+    { key: 'overview', label: 'Overview', short: 'Overview', icon: 'grid' },
+    { key: 'calls', label: 'Help calls', short: 'Calls', icon: 'bell', badge: calls.length },
+    { key: 'deliver', label: 'Deliveries', short: 'Deliver', icon: 'bag', badge: readyOrders.length },
+    { key: 'tables', label: 'Tables', short: 'Tables', icon: 'users' },
+  ];
+  const show = (k) => view === 'overview' || view === k;
 
-        <section className="card">
-          <h2 style={{ margin: '0 0 10px', fontSize: '1.05rem' }}>
-            {t('waiterFlow.callsTitle')} ({calls.length})
-          </h2>
-          {calls.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>{t('waiterFlow.noCalls')}</p>
-          ) : (
-            <div className="grid-2">
-              {calls.map((c) => (
-                <div
-                  key={c.id}
-                  className="card"
-                  style={c.escalated ? { borderColor: 'var(--red)', background: 'var(--red-soft)' } : undefined}
-                >
-                  <div className="row" style={{ marginBottom: 8 }}>
-                    <strong>Table {c.table_label}</strong>
-                    {c.escalated && <StatusBadge status="escalated" label={t('waiterFlow.escalated')} />}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-block"
-                    onClick={() => acceptCall(c.id)}
-                  >
-                    {t('waiterFlow.accept')}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="card">
-          <h2 style={{ margin: '0 0 10px', fontSize: '1.05rem' }}>
-            {t('waiterFlow.readyTitle')} ({readyOrders.length})
-          </h2>
-          {readyOrders.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>{t('waiterFlow.noReady')}</p>
-          ) : (
-            <div className="grid-2">
-              {readyOrders.map((order) => (
-                <div key={order.id} className="card">
-                  <div className="row" style={{ marginBottom: 6 }}>
-                    <strong>Table {order.table_label} · #{order.id}</strong>
-                    <StatusBadge status="ready" />
-                  </div>
-                  {order.handed_off_at && (
-                    <div className="muted" style={{ marginBottom: 6, color: 'var(--green)' }}>
-                      ✓ {t('waiterFlow.handedOff')}
-                    </div>
-                  )}
-                  <ul style={{ margin: '0 0 10px', paddingLeft: 18 }}>
-                    {order.items.map((item) => (
-                      <li key={item.id}>{item.quantity}× {item.name}</li>
-                    ))}
-                  </ul>
-                  <button
-                    type="button"
-                    className="btn btn-success btn-block"
-                    onClick={() => markServed(order.id)}
-                  >
-                    {t('waiterFlow.delivered')}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="card">
-          <h2 style={{ margin: '0 0 10px', fontSize: '1.05rem' }}>{t('waiterFlow.tablesTitle')}</h2>
-          <div className="grid-tables">
-            {tables.map((tbl) => (
-              <div
-                key={tbl.id}
-                className={`table-tile status-${tbl.dashboard_status} ${tbl.has_escalated_call ? 'escalated' : ''}`}
-              >
-                <div className="row">
-                  <strong>{tbl.label}</strong>
-                  <StatusBadge status={tbl.dashboard_status} />
-                </div>
-                {!tbl.open_session ? (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    onClick={() => seatTable(tbl.id)}
-                  >
-                    {t('waiterFlow.seatTable')}
-                  </button>
-                ) : (
-                  <>
-                    <div>
-                      <span className="muted">{t('waiterFlow.tableCode')}: </span>
-                      <span className="code-display" style={{ fontSize: '1.05rem', padding: '2px 8px' }}>
-                        {tbl.open_session.code}
-                      </span>
-                    </div>
-                    <div className="muted">Total: {t('currency')}{tbl.running_total}</div>
-                    {tbl.bill && tbl.bill.payment_status === 'pending' && tbl.bill.payment_mode !== 'upi' && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-success"
-                        onClick={() => collectPayment(tbl.open_session.id, tbl.bill.payment_mode)}
-                      >
-                        {t('waiterFlow.collect', { mode: tbl.bill.payment_mode.toUpperCase() })}
-                      </button>
-                    )}
-                    {tbl.bill && tbl.bill.payment_status === 'paid' && (
-                      <StatusBadge status="paid" label={`${tbl.bill.payment_mode} paid`} />
-                    )}
-                  </>
-                )}
+  const callsPanel = (
+    <section className="col">
+      <div className="col-head">
+        <h2><Icon name="bell" /> {t('waiterFlow.callsTitle')} <span className={`count ${calls.length ? 'hot' : ''}`}>{calls.length}</span></h2>
+      </div>
+      <div className={`col-body ${view === 'calls' ? 'grid-auto' : ''}`}>
+        {calls.length === 0 ? (
+          <div className="empty"><Icon name="check" />{t('waiterFlow.noCalls')}</div>
+        ) : (
+          calls.map((c) => (
+            <div key={c.id} className={`ticket ${c.escalated ? 't-danger' : 't-blue'}`}>
+              <div className="ticket-head">
+                <div className="ticket-table"><small>Table</small>{c.table_label}</div>
+                {c.escalated && <StatusBadge status="escalated" label={t('waiterFlow.escalated')} />}
               </div>
-            ))}
+              <div className="ticket-meta"><span><Icon name="clock" />Guest is asking for a waiter</span></div>
+              <button type="button" className="btn btn-primary btn-block" onClick={() => acceptCall(c.id)}>
+                {t('waiterFlow.accept')}
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  );
+
+  const deliverPanel = (
+    <section className="col">
+      <div className="col-head">
+        <h2><Icon name="bag" /> {t('waiterFlow.readyTitle')} <span className={`count ${readyOrders.length ? 'hot' : ''}`}>{readyOrders.length}</span></h2>
+      </div>
+      <div className={`col-body ${view === 'deliver' ? 'grid-auto' : ''}`}>
+        {readyOrders.length === 0 ? (
+          <div className="empty"><Icon name="bag" />{t('waiterFlow.noReady')}</div>
+        ) : (
+          readyOrders.map((order) => (
+            <div key={order.id} className="ticket t-ready">
+              <div className="ticket-head">
+                <div className="ticket-table"><small>Table</small>{order.table_label}<small>#{order.id}</small></div>
+                <StatusBadge status="ready" />
+              </div>
+              {order.handed_off_at && (
+                <div className="ticket-meta" style={{ color: 'var(--green)' }}><span><Icon name="check" />{t('waiterFlow.handedOff')}</span></div>
+              )}
+              <ul className="lines">
+                {order.items.map((item) => (
+                  <li key={item.id}><span className="qty">{item.quantity}×</span><span>{item.name}</span></li>
+                ))}
+              </ul>
+              <button type="button" className="btn btn-success btn-block" onClick={() => markServed(order.id)}>
+                {t('waiterFlow.delivered')}
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  );
+
+  const tablesPanel = (
+    <section className="col">
+      <div className="col-head">
+        <h2><Icon name="users" /> {t('waiterFlow.tablesTitle')} <span className="count">{tables.length}</span></h2>
+        <span className="muted">{occupied} occupied · {tables.length - occupied} free</span>
+      </div>
+      <div className="tiles">
+        {tables.map((tbl) => (
+          <div
+            key={tbl.id}
+            className={`tile status-${tbl.dashboard_status} ${tbl.has_escalated_call ? 'escalated' : ''}`}
+          >
+            <div className="tile-top">
+              <span className="tile-label">{tbl.label}</span>
+              <StatusBadge status={tbl.dashboard_status} />
+            </div>
+            {!tbl.open_session ? (
+              <>
+                <div className="muted">Ready for guests</div>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => seatTable(tbl.id)}>
+                  {t('waiterFlow.seatTable')}
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="row">
+                  <span className="muted">{t('waiterFlow.tableCode')}</span>
+                  <span className="code-display">{tbl.open_session.code}</span>
+                </div>
+                <div className="row">
+                  <span className="muted">Running total</span>
+                  <span className="tile-total">{t('currency')}{tbl.running_total}</span>
+                </div>
+                {tbl.bill && tbl.bill.payment_status === 'pending' && tbl.bill.payment_mode !== 'upi' && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-success"
+                    onClick={() => collectPayment(tbl.open_session.id, tbl.bill.payment_mode)}
+                  >
+                    {t('waiterFlow.collect', { mode: tbl.bill.payment_mode.toUpperCase() })}
+                  </button>
+                )}
+                {tbl.bill && tbl.bill.payment_status === 'paid' && (
+                  <StatusBadge status="paid" label={`${tbl.bill.payment_mode} paid`} />
+                )}
+              </>
+            )}
           </div>
-        </section>
-      </main>
-    </div>
+        ))}
+      </div>
+    </section>
+  );
+
+  return (
+    <StaffShell
+      title={t('waiterFlow.title')}
+      subtitle={`${staff.name} · floor control`}
+      staff={staff}
+      token={token}
+      onLogout={onLogout}
+      nav={nav}
+      active={view}
+      onNav={setView}
+      reconnecting={reconnecting}
+    >
+      {error && <div className="alert alert-error">{error}</div>}
+      {notice && <div className="alert alert-success">{notice}</div>}
+
+      {view === 'overview' && (
+        <div className="stats">
+          <div className="stat"><div className="stat-ico red"><Icon name="bell" /></div><div><div className="stat-num">{calls.length}</div><div className="stat-lbl">Open help calls</div></div></div>
+          <div className="stat"><div className="stat-ico green"><Icon name="bag" /></div><div><div className="stat-num">{readyOrders.length}</div><div className="stat-lbl">Ready to deliver</div></div></div>
+          <div className="stat"><div className="stat-ico blue"><Icon name="users" /></div><div><div className="stat-num">{occupied}</div><div className="stat-lbl">Tables occupied</div></div></div>
+          <div className="stat"><div className="stat-ico amber"><Icon name="check" /></div><div><div className="stat-num">{tables.length - occupied}</div><div className="stat-lbl">Tables free</div></div></div>
+        </div>
+      )}
+
+      {view === 'overview' ? (
+        <div className="board cols-side-main">
+          <div className="stack">{callsPanel}{deliverPanel}</div>
+          {tablesPanel}
+        </div>
+      ) : (
+        <>
+          {view === 'calls' && callsPanel}
+          {view === 'deliver' && deliverPanel}
+          {view === 'tables' && tablesPanel}
+        </>
+      )}
+    </StaffShell>
   );
 }

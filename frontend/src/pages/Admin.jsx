@@ -280,7 +280,11 @@ export default function Admin({ token, staff, onLogout }) {
     (alerts.escalated_calls?.length || 0) +
     (alerts.empty_items?.filter((e) => !e.acknowledged).length || 0);
 
-  const sel = selectedTable ? tables.find((x) => x.id === selectedTable.id) || null : null;
+  const sel =
+    (selectedTable && tables.find((x) => x.id === selectedTable.id)) ||
+    tables.find((x) => x.has_escalated_call) ||
+    tables.find((x) => x.open_session) ||
+    null;
   const occupied = tables.filter((x) => x.open_session).length;
   const awaitingPay = tables.filter((x) => x.bill && x.bill.payment_status === 'pending').length;
   const escalatedCount = tables.filter((x) => x.has_escalated_call).length;
@@ -371,7 +375,7 @@ export default function Admin({ token, staff, onLogout }) {
                       <h2>Table {sel.label}</h2>
                       <StatusBadge status={sel.dashboard_status} />
                     </div>
-                    <button type="button" className="btn btn-sm btn-glass" onClick={() => setSelectedTable(null)} aria-label="Close"><Icon name="x" /></button>
+                    <button type="button" className="btn btn-sm btn-glass" onClick={() => setSelectedTable(tables.find((x) => x.open_session && x.id !== sel.id) || null)} aria-label="Next table"><Icon name="users" /></button>
                   </div>
                   <div className="panel-body">
                     {!sel.open_session ? (
@@ -432,26 +436,56 @@ export default function Admin({ token, staff, onLogout }) {
             <div className="stat"><div className="stat-ico violet"><Icon name="grid" /></div><div><div className="stat-num">{payments.filter((p) => p.mode === 'upi').length}</div><div className="stat-lbl">UPI</div></div></div>
             <div className="stat"><div className="stat-ico amber"><Icon name="user" /></div><div><div className="stat-num">{payments.filter((p) => p.mode !== 'upi').length}</div><div className="stat-lbl">Cash / card</div></div></div>
           </div>
-          <div className="card card-flush table-wrap">
-            {payments.length === 0 ? (
-              <div className="empty" style={{ margin: 16 }}>{t('adminFlow.noPayments')}</div>
-            ) : (
-              <table className="data-table">
-                <thead><tr><th>ID</th><th>Table</th><th>Amount</th><th>Mode</th><th>Reference</th><th>Paid At</th></tr></thead>
-                <tbody>
-                  {payments.map((p) => (
-                    <tr key={p.id}>
-                      <td>#{p.id}</td>
-                      <td><strong>{p.table_label}</strong></td>
-                      <td className="price">{t('currency')}{Number(p.amount).toFixed(2)}</td>
-                      <td><span className="tag">{p.mode}</span></td>
-                      <td className="muted">{p.reference} {p.simulated ? '(simulated)' : ''}</td>
-                      <td>{new Date(p.paid_at).toLocaleString()}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+          <div className="board cols-main-side">
+            <div className="card card-flush table-wrap">
+              {payments.length === 0 ? (
+                <div className="empty" style={{ margin: 16 }}>{t('adminFlow.noPayments')}</div>
+              ) : (
+                <table className="data-table">
+                  <thead><tr><th>ID</th><th>Table</th><th>Amount</th><th>Mode</th><th>Reference</th><th>Paid At</th></tr></thead>
+                  <tbody>
+                    {payments.map((p) => (
+                      <tr key={p.id}>
+                        <td>#{p.id}</td>
+                        <td><strong>{p.table_label}</strong></td>
+                        <td className="price">{t('currency')}{Number(p.amount).toFixed(2)}</td>
+                        <td><span className="tag">{p.mode}</span></td>
+                        <td className="muted">{p.reference} {p.simulated ? '(simulated)' : ''}</td>
+                        <td>{new Date(p.paid_at).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            <div className="stack">
+              <div className="card">
+                <div className="card-title"><h2>By payment mode</h2></div>
+                {['upi', 'cash', 'card'].map((m) => {
+                  const sum = payments.filter((p) => p.mode === m).reduce((x, p) => x + Number(p.amount || 0), 0);
+                  return (
+                    <div className="bar-row" key={m}>
+                      <strong style={{ textTransform: 'uppercase', fontSize: '.78rem' }}>{m}</strong>
+                      <div className="bar"><i style={{ width: `${paymentsTotal ? Math.round((sum / paymentsTotal) * 100) : 0}%` }} /></div>
+                      <span className="price">{t('currency')}{sum.toFixed(0)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="card">
+                <div className="card-title"><h2>Still to collect</h2><span className="count">{awaitingPay}</span></div>
+                {tables.filter((x) => x.bill && x.bill.payment_status === 'pending').length === 0 ? (
+                  <div className="muted">All bills settled.</div>
+                ) : (
+                  tables.filter((x) => x.bill && x.bill.payment_status === 'pending').map((x) => (
+                    <div className="mini-order" key={x.id}>
+                      <span><strong>{x.label}</strong> <span className="muted">{x.bill.payment_mode.toUpperCase()}</span></span>
+                      <span className="price">{t('currency')}{x.running_total}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
         </>
       )}
@@ -499,27 +533,6 @@ export default function Admin({ token, staff, onLogout }) {
       {/* Setup Tab */}
       {tab === 'setup' && (
         <div className="setup-grid">
-          <div className="card span-2">
-            <div className="card-title">
-              <h2>Tables &amp; printable QR codes</h2>
-              <button type="button" className="btn btn-sm btn-outline no-print" onClick={() => window.print()}>Print QR sheet</button>
-            </div>
-            <form onSubmit={addTable} className="inline-form no-print">
-              <input className="input" style={{ maxWidth: 260 }} placeholder="New table label (e.g. T15)" value={newTableLabel} onChange={(e) => setNewTableLabel(e.target.value)} required />
-              <button type="submit" className="btn btn-primary">Add Table</button>
-            </form>
-            <div className="qr-grid">
-              {tables.map((tbl) => (
-                <div className="qr-card" key={tbl.id}>
-                  <QRCodeSVG value={tbl.qr_link} size={110} />
-                  <div className="tile-label">{tbl.label}</div>
-                  <div className="muted" style={{ fontSize: '0.7rem', wordBreak: 'break-all', margin: '2px 0 8px' }}>{tbl.qr_link}</div>
-                  <button type="button" className="btn btn-sm btn-outline no-print" onClick={() => removeTable(tbl)}>Remove</button>
-                </div>
-              ))}
-            </div>
-          </div>
-
           <div className="card no-print">
             <div className="card-title"><h2>Staff &amp; on-duty status</h2><span className="count">{staffList.length}</span></div>
             <form onSubmit={addStaff} className="inline-form">
@@ -618,6 +631,27 @@ export default function Admin({ token, staff, onLogout }) {
               <button type="submit" className="btn btn-primary">Add Station</button>
             </form>
           </div>
+          <div className="card span-2">
+            <div className="card-title">
+              <h2>Tables &amp; printable QR codes</h2>
+              <button type="button" className="btn btn-sm btn-outline no-print" onClick={() => window.print()}>Print QR sheet</button>
+            </div>
+            <form onSubmit={addTable} className="inline-form no-print">
+              <input className="input" style={{ maxWidth: 260 }} placeholder="New table label (e.g. T15)" value={newTableLabel} onChange={(e) => setNewTableLabel(e.target.value)} required />
+              <button type="submit" className="btn btn-primary">Add Table</button>
+            </form>
+            <div className="qr-grid compact">
+              {tables.map((tbl) => (
+                <div className="qr-card" key={tbl.id}>
+                  <QRCodeSVG value={tbl.qr_link} size={110} />
+                  <div className="tile-label">{tbl.label}</div>
+                  <div className="muted" style={{ fontSize: '0.7rem', wordBreak: 'break-all', margin: '2px 0 8px' }}>{tbl.qr_link}</div>
+                  <button type="button" className="btn btn-sm btn-outline no-print" onClick={() => removeTable(tbl)}>Remove</button>
+                </div>
+              ))}
+            </div>
+          </div>
+
         </div>
       )}
     </StaffShell>

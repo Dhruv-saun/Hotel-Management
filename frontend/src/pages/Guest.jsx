@@ -607,21 +607,41 @@ export default function Guest() {
 
         {joined && (
           <aside className="g-aside no-print">
-            <div className="basket">
-              <div className="basket-head">
-                <h2>{t('guestFlow.cartTitle')}</h2>
-                <span className={`count ${cartCount ? 'hot' : ''}`}>{cartCount}</span>
+            {(view === 'menu' || cart.length > 0) && (
+              <div className="basket">
+                <div className="basket-head">
+                  <h2>{t('guestFlow.cartTitle')}</h2>
+                  <span className={`count ${cartCount ? 'hot' : ''}`}>{cartCount}</span>
+                </div>
+                {cartPanel}
               </div>
-              {cartPanel}
-            </div>
+            )}
             <div className="card">
-              <div className="row" style={{ marginBottom: 8 }}>
+              <div className="card-title">
+                <h2>Your table</h2>
+                <span className="badge badge-occupied">{tableLabel}</span>
+              </div>
+              {orders.length === 0 ? (
+                <div className="muted" style={{ marginBottom: 10 }}>No orders yet. Add dishes from the menu.</div>
+              ) : (
+                <div style={{ marginBottom: 8 }}>
+                  {orders.map((o) => (
+                    <div className="mini-order" key={o.id}>
+                      <span><strong>#{o.id}</strong> <span className="muted">{o.items.map((l) => `${l.quantity}× ${l.name}`).join(', ').slice(0, 38)}</span></span>
+                      <StatusBadge status={o.status} />
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="row" style={{ marginBottom: 12 }}>
                 <span className="muted">Running bill</span>
                 <strong className="tile-total">{t('currency')}{guestState?.running_total || '0.00'}</strong>
               </div>
               <div className="row-gap">
-                <button type="button" className="btn btn-sm btn-outline grow" onClick={() => setView('orders')}>{orders.length} orders</button>
-                <button type="button" className="btn btn-sm btn-outline grow" onClick={() => setView('bill')}>View bill</button>
+                {view !== 'orders' && <button type="button" className="btn btn-sm btn-outline grow" onClick={() => setView('orders')}>Track orders</button>}
+                {view !== 'bill' && <button type="button" className="btn btn-sm btn-outline grow" onClick={() => setView('bill')}>View bill</button>}
+                {view !== 'menu' && <button type="button" className="btn btn-sm btn-primary grow" onClick={() => setView('menu')}>Order more</button>}
+                <button type="button" className="btn btn-sm btn-outline grow" onClick={callWaiter}><Icon name="hand" />Call waiter</button>
               </div>
             </div>
           </aside>

@@ -72,6 +72,7 @@ export default function Helper({ token, staff, onLogout }) {
   }
 
   const activeRequests = requests.filter((r) => r.status !== 'done');
+  const doneRequests = requests.filter((r) => r.status === 'done');
 
   const nav = [
     { key: 'overview', label: 'Overview', short: 'Overview', icon: 'grid' },
@@ -152,6 +153,34 @@ export default function Helper({ token, staff, onLogout }) {
     </section>
   );
 
+  const historyPanel = (
+    <section className="col">
+      <div className="col-head">
+        <h2><Icon name="check" /> Done &amp; handed off <span className="count">{doneRequests.length + orders.filter((o) => o.handed_off_at).length}</span></h2>
+      </div>
+      <div className="col-body">
+        {doneRequests.length + orders.filter((o) => o.handed_off_at).length === 0 ? (
+          <div className="empty"><Icon name="clock" />Finished tasks and handoffs appear here.</div>
+        ) : (
+          <>
+            {doneRequests.map((r) => (
+              <div className="ticket t-green" key={`r${r.id}`} style={{ padding: 11 }}>
+                <div className="ticket-head" style={{ marginBottom: 2 }}><strong>{r.message}</strong><StatusBadge status="done" label="done" /></div>
+                <div className="muted">{r.accepted_by_name ? `By ${r.accepted_by_name}` : `From ${r.requested_by_name}`}</div>
+              </div>
+            ))}
+            {orders.filter((o) => o.handed_off_at).map((o) => (
+              <div className="ticket t-green" key={`o${o.id}`} style={{ padding: 11 }}>
+                <div className="ticket-head" style={{ marginBottom: 2 }}><strong>Table {o.table_label} · #{o.id}</strong><StatusBadge status="delivered" label="handed off" /></div>
+                <div className="muted">{o.handed_off_by_name ? `By ${o.handed_off_by_name}` : 'Waiting for waiter pickup'}</div>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+    </section>
+  );
+
   return (
     <StaffShell
       title={t('helperFlow.title')}
@@ -174,7 +203,7 @@ export default function Helper({ token, staff, onLogout }) {
         </div>
       )}
       {view === 'overview' ? (
-        <div className="board cols-2">{prepPanel}{handoffPanel}</div>
+        <div className="board cols-3 helper">{prepPanel}{handoffPanel}{historyPanel}</div>
       ) : view === 'prep' ? prepPanel : handoffPanel}
     </StaffShell>
   );

@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: htm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: htm
+      POSTGRES_PASSWORD: htm_dev_password
+      POSTGRES_DB: htm
+    ports:
+      - "5432:5432"
+    volumes:
+      - htm_pgdata:/var/lib/postgresql/data
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U htm -d htm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  htm_pgdata:

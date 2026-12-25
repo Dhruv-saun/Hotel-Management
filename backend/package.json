@@ -1,0 +1,32 @@
+{
+  "name": "hotel-table-manager-backend",
+  "version": "1.0.0",
+  "description": "Backend API and realtime server for Hotel Table Manager",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "db:init": "node src/initDb.js",
+    "db:seed": "node src/seed.js",
+    "test": "node --test tests/*.test.js",
+    "test:unit": "node --test tests/rules.test.js",
+    "test:api": "node --test tests/api.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.13.1",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}

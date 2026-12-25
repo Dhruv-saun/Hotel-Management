@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { apiFetch } from '../api.js';
 import { t } from '../i18n/index.js';
-import { RoleHeader } from '../components/Shared.jsx';
+import { Link } from 'react-router-dom';
 
 export default function StaffLogin({ onLogin, initialRole }) {
   const [name, setName] = useState('');
@@ -30,13 +30,34 @@ export default function StaffLogin({ onLogin, initialRole }) {
     ? `${t('appName')} · ${initialRole.charAt(0).toUpperCase() + initialRole.slice(1)}`
     : t('appName');
 
+  const roleName = initialRole ? initialRole.charAt(0).toUpperCase() + initialRole.slice(1) : 'Staff';
+
   return (
-    <div>
-      <RoleHeader title={t('staff.loginTitle')} subtitle={subtitle} />
-      <main className="container-narrow" style={{ marginTop: 28 }}>
-        <div className="card">
-          <h2 style={{ margin: '0 0 6px' }}>{t('staff.loginTitle')}</h2>
-          <p className="muted" style={{ margin: '0 0 16px' }}>
+    <div className="split">
+      <section className="split-art">
+        <div className="brand" style={{ padding: 0 }}>
+          <div className="brand-mark">H</div>
+          <div>
+            <div className="brand-name">{t('appName')}</div>
+            <div className="brand-sub">{t('tagline')}</div>
+          </div>
+        </div>
+        <div>
+          <span className="eyebrow">{roleName} workspace</span>
+          <h2 className="hero-title">Every table, every ticket, <em>one</em> screen.</h2>
+          <p>Sign in with your staff name and PIN to see live orders, calls and tables the moment they change.</p>
+        </div>
+        <div className="pills">
+          <span className="pill">Realtime updates</span>
+          <span className="pill">Per-tab sign-in</span>
+          <span className="pill">PIN protected</span>
+        </div>
+      </section>
+
+      <section className="split-form">
+        <div className="form-card">
+          <h1>{t('staff.loginTitle')}</h1>
+          <p className="muted" style={{ margin: '0 0 22px' }}>
             Enter your staff name and PIN. Each browser tab keeps its own independent login.
           </p>
           {error && <div className="alert alert-error">{error}</div>}
@@ -68,12 +89,13 @@ export default function StaffLogin({ onLogin, initialRole }) {
                 required
               />
             </div>
-            <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
+            <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={submitting}>
               {submitting ? t('loading') : t('staff.signIn')}
             </button>
           </form>
+          <p style={{ marginTop: 18 }}><Link to="/" className="muted">← Back to home</Link></p>
         </div>
-      </main>
+      </section>
     </div>
   );
 }

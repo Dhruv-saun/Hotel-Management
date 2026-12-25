@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch, createSocket } from '../api.js';
 import { t } from '../i18n/index.js';
-import { RoleHeader, StatusBadge } from '../components/Shared.jsx';
+import { StaffShell, StatusBadge, Icon } from '../components/Shared.jsx';
 
 export default function Helper({ token, staff, onLogout }) {
   const [orders, setOrders] = useState([]);
   const [requests, setRequests] = useState([]);
   const [error, setError] = useState('');
   const [reconnecting, setReconnecting] = useState(false);
+  const [view, setView] = useState('overview');
 
   const loadAll = useCallback(async () => {
     try {
@@ -72,106 +73,109 @@ export default function Helper({ token, staff, onLogout }) {
 
   const activeRequests = requests.filter((r) => r.status !== 'done');
 
+  const nav = [
+    { key: 'overview', label: 'Overview', short: 'Overview', icon: 'grid' },
+    { key: 'prep', label: 'Prep requests', short: 'Prep', icon: 'chef', badge: activeRequests.length },
+    { key: 'handoff', label: 'Ready tickets', short: 'Handoff', icon: 'bag', badge: orders.filter((o) => !o.handed_off_at).length },
+  ];
+
+  const prepPanel = (
+    <section className="col">
+      <div className="col-head">
+        <h2><Icon name="chef" /> Kitchen help requests <span className={`count ${activeRequests.length ? 'hot' : ''}`}>{activeRequests.length}</span></h2>
+      </div>
+      <div className={`col-body ${view === 'prep' ? 'grid-auto' : ''}`}>
+        {activeRequests.length === 0 ? (
+          <div className="empty"><Icon name="check" />No open prep requests from chefs.</div>
+        ) : (
+          activeRequests.map((r) => (
+            <div className={`ticket ${r.status === 'accepted' ? 't-cooking' : 't-queued'}`} key={r.id}>
+              <div className="ticket-head">
+                <strong style={{ fontSize: '1.05rem' }}>{r.message}</strong>
+                <StatusBadge status={r.status === 'accepted' ? 'cooking' : 'queued'} label={r.status} />
+              </div>
+              <div className="ticket-meta">
+                <span><Icon name="user" />From {r.requested_by_name}</span>
+                {r.accepted_by_name && <span><Icon name="check" />Accepted by {r.accepted_by_name}</span>}
+              </div>
+              {r.status === 'open' && (
+                <button type="button" className="btn btn-primary btn-block" onClick={() => acceptRequest(r.id)}>Accept Task</button>
+              )}
+              {r.status === 'accepted' && (
+                <button type="button" className="btn btn-success btn-block" onClick={() => doneRequest(r.id)}>Mark Done</button>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  );
+
+  const handoffPanel = (
+    <section className="col">
+      <div className="col-head">
+        <h2><Icon name="bag" /> Ready tickets <span className={`count ${orders.length ? 'hot' : ''}`}>{orders.length}</span></h2>
+      </div>
+      <div className={`col-body ${view === 'handoff' ? 'grid-auto' : ''}`}>
+        {orders.length === 0 ? (
+          <div className="empty"><Icon name="bag" />{t('helperFlow.noReady')}</div>
+        ) : (
+          orders.map((order) => (
+            <div className="ticket t-ready" key={order.id}>
+              <div className="ticket-head">
+                <div className="ticket-table"><small>Table</small>{order.table_label}<small>#{order.id}</small></div>
+                <StatusBadge status={order.status} />
+              </div>
+              <div className="ticket-meta"><span><Icon name="flame" />Station: {order.station_group}</span></div>
+              <ul className="lines">
+                {order.items.map((item) => (
+                  <li key={item.id}>
+                    <span className="qty">{item.quantity}×</span>
+                    <span>{item.name}{item.special_note && <span className="line-note">“{item.special_note}”</span>}</span>
+                  </li>
+                ))}
+              </ul>
+              {order.handed_off_at ? (
+                <div className="alert alert-success" style={{ marginBottom: 0 }}>
+                  {t('helperFlow.alreadyHanded')}
+                  {order.handed_off_by_name ? ` (${order.handed_off_by_name})` : ''}
+                </div>
+              ) : (
+                <button type="button" className="btn btn-success btn-block" onClick={() => handleHandoff(order.id)}>
+                  {t('helperFlow.handoff')}
+                </button>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  );
+
   return (
-    <div>
-      <RoleHeader
-        title={t('helperFlow.title')}
-        subtitle={`${staff.name} · Ready tickets & chef prep requests`}
-        staff={staff}
-        token={token}
-        onLogout={onLogout}
-      />
-      <main className="container">
-        {reconnecting && <div className="alert alert-warn">{t('reconnecting')}</div>}
-        {error && <div className="alert alert-error">{error}</div>}
-
-        <section className="card">
-          <h2 style={{ margin: '0 0 10px', fontSize: '1.05rem' }}>
-            Kitchen Help Requests ({activeRequests.length})
-          </h2>
-          {activeRequests.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>No open prep requests from chefs.</p>
-          ) : (
-            <div className="grid-2">
-              {activeRequests.map((r) => (
-                <div className="card" key={r.id}>
-                  <div className="row" style={{ marginBottom: 6 }}>
-                    <strong>{r.message}</strong>
-                    <StatusBadge status={r.status === 'accepted' ? 'cooking' : 'queued'} label={r.status} />
-                  </div>
-                  <div className="muted" style={{ marginBottom: 10 }}>
-                    From {r.requested_by_name}
-                    {r.accepted_by_name ? ` · Accepted by ${r.accepted_by_name}` : ''}
-                  </div>
-                  <div className="row-gap">
-                    {r.status === 'open' && (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-block"
-                        onClick={() => acceptRequest(r.id)}
-                      >
-                        Accept Task
-                      </button>
-                    )}
-                    {r.status === 'accepted' && (
-                      <button
-                        type="button"
-                        className="btn btn-success btn-block"
-                        onClick={() => doneRequest(r.id)}
-                      >
-                        Mark Done
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="card">
-          <h2 style={{ margin: '0 0 10px', fontSize: '1.05rem' }}>
-            Ready Tickets ({orders.length})
-          </h2>
-          {orders.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>{t('helperFlow.noReady')}</p>
-          ) : (
-            <div className="grid-2">
-              {orders.map((order) => (
-                <div className="card" key={order.id}>
-                  <div className="row" style={{ marginBottom: 6 }}>
-                    <strong>Table {order.table_label} · #{order.id}</strong>
-                    <StatusBadge status={order.status} />
-                  </div>
-                  <div className="muted" style={{ marginBottom: 8 }}>Station: {order.station_group}</div>
-                  <ul style={{ margin: '0 0 12px', paddingLeft: 18 }}>
-                    {order.items.map((item) => (
-                      <li key={item.id}>
-                        {item.quantity}× {item.name}
-                        {item.special_note ? ` — "${item.special_note}"` : ''}
-                      </li>
-                    ))}
-                  </ul>
-                  {order.handed_off_at ? (
-                    <div className="alert alert-success" style={{ marginBottom: 0 }}>
-                      {t('helperFlow.alreadyHanded')}
-                      {order.handed_off_by_name ? ` (${order.handed_off_by_name})` : ''}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-success btn-block"
-                      onClick={() => handleHandoff(order.id)}
-                    >
-                      {t('helperFlow.handoff')}
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </main>
-    </div>
+    <StaffShell
+      title={t('helperFlow.title')}
+      subtitle={`${staff.name} · ready tickets & chef prep requests`}
+      staff={staff}
+      token={token}
+      onLogout={onLogout}
+      nav={nav}
+      active={view}
+      onNav={setView}
+      reconnecting={reconnecting}
+    >
+      {error && <div className="alert alert-error">{error}</div>}
+      {view === 'overview' && (
+        <div className="stats">
+          <div className="stat"><div className="stat-ico amber"><Icon name="chef" /></div><div><div className="stat-num">{requests.filter((r) => r.status === 'open').length}</div><div className="stat-lbl">Open prep requests</div></div></div>
+          <div className="stat"><div className="stat-ico blue"><Icon name="clock" /></div><div><div className="stat-num">{requests.filter((r) => r.status === 'accepted').length}</div><div className="stat-lbl">In progress</div></div></div>
+          <div className="stat"><div className="stat-ico green"><Icon name="bag" /></div><div><div className="stat-num">{orders.filter((o) => !o.handed_off_at).length}</div><div className="stat-lbl">Awaiting handoff</div></div></div>
+          <div className="stat"><div className="stat-ico violet"><Icon name="check" /></div><div><div className="stat-num">{orders.filter((o) => o.handed_off_at).length}</div><div className="stat-lbl">Handed to waiter</div></div></div>
+        </div>
+      )}
+      {view === 'overview' ? (
+        <div className="board cols-2">{prepPanel}{handoffPanel}</div>
+      ) : view === 'prep' ? prepPanel : handoffPanel}
+    </StaffShell>
   );
 }

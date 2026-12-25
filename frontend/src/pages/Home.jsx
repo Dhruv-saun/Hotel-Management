@@ -1,108 +1,82 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { t } from '../i18n/index.js';
+import { Icon } from '../components/Shared.jsx';
 
 const TABLES = Array.from({ length: 14 }, (_, i) => `T${i + 1}`);
 
 const ROLES = [
-  {
-    to: '/t/T1',
-    icon: '🍽️',
-    iconClass: 'role-icon-guest',
-    titleKey: 'guest',
-    desc: 'Scan a table QR code (demo: Table T1), enter code, order & pay.',
-    cta: 'Open Table T1 →',
-  },
-  {
-    to: '/waiter',
-    icon: '🛎️',
-    iconClass: 'role-icon-waiter',
-    titleKey: 'waiter',
-    desc: 'Seat tables, answer help calls, deliver food, collect cash/card.',
-    cta: 'Open Waiter →',
-  },
-  {
-    to: '/chef',
-    icon: '🔥',
-    iconClass: 'role-icon-chef',
-    titleKey: 'chef',
-    desc: 'Station queue (oldest first), stock control, block dishes, call helpers.',
-    cta: 'Open Kitchen →',
-  },
-  {
-    to: '/helper',
-    icon: '🥗',
-    iconClass: 'role-icon-helper',
-    titleKey: 'helper',
-    desc: 'Ready ticket handoffs plus live prep requests from chefs.',
-    cta: 'Open Helper →',
-  },
-  {
-    to: '/admin',
-    icon: '📊',
-    iconClass: 'role-icon-admin',
-    titleKey: 'admin',
-    desc: 'Table dashboard, close cash/card, setup, payments, alerts & export.',
-    cta: 'Open Admin →',
-  },
+  { to: '/waiter', icon: '🛎️', bg: 'var(--blue-soft)', titleKey: 'waiter', desc: 'Seat tables, answer help calls, deliver food, collect cash/card.', cta: 'Open waiter board' },
+  { to: '/chef', icon: '🔥', bg: 'var(--amber-soft)', titleKey: 'chef', desc: 'Station queue (oldest first), stock control, block dishes, call helpers.', cta: 'Open kitchen' },
+  { to: '/helper', icon: '🥗', bg: 'var(--green-soft)', titleKey: 'helper', desc: 'Ready-ticket handoffs plus live prep requests from chefs.', cta: 'Open helper desk' },
+  { to: '/admin', icon: '📊', bg: 'var(--violet-soft)', titleKey: 'admin', desc: 'Table dashboard, close cash/card, setup, payments, alerts & export.', cta: 'Open admin console' },
 ];
 
 export default function Home() {
   return (
-    <div>
-      <header className="app-header">
-        <div>
-          <h1>{t('appName')}</h1>
-          <div className="subtitle">{t('tagline')}</div>
-        </div>
-      </header>
-      <main className="container">
-        <section className="hero-banner">
-          <div className="hero-eyebrow">Dehradun Pilot · Live Dining Room</div>
-          <h2>Fast, accurate QR ordering &amp; live kitchen flow.</h2>
-          <p>
-            One bill per table session, instant chef routing with Tandoor protection,
-            waiter call escalations, and real-time kitchen helper coordination.
-          </p>
-          <div className="hero-pills">
-            <span className="hero-pill">14 Tables</span>
-            <span className="hero-pill">6 Waiters</span>
-            <span className="hero-pill">2 Chefs</span>
-            <span className="hero-pill">4 Kitchen Helpers</span>
-            <span className="hero-pill">1 Admin</span>
+    <div className="home">
+      <section className="split-art">
+        <div className="brand" style={{ padding: 0 }}>
+          <div className="brand-mark">H</div>
+          <div>
+            <div className="brand-name">{t('appName')}</div>
+            <div className="brand-sub">{t('tagline')}</div>
           </div>
-        </section>
+        </div>
+        <div>
+          <span className="eyebrow">Dehradun pilot · live dining room</span>
+          <h1>Fast QR ordering, <em>calm</em> kitchen flow.</h1>
+          <p>
+            One bill per table session, instant chef routing with Tandoor protection, waiter call
+            escalations and real-time kitchen-helper coordination.
+          </p>
+        </div>
+        <div className="pills">
+          <span className="pill">14 tables</span>
+          <span className="pill">6 waiters</span>
+          <span className="pill">2 chefs</span>
+          <span className="pill">4 helpers</span>
+          <span className="pill">1 admin</span>
+        </div>
+      </section>
 
-        <div style={{ margin: '8px 0 14px' }}>
-          <h2 style={{ margin: '0 0 2px', fontSize: '1.35rem' }}>{t('chooseRole')}</h2>
-          <p className="muted" style={{ margin: 0 }}>Pick a workspace to launch the role screen.</p>
+      <section className="home-main">
+        <div>
+          <h2 style={{ fontSize: '1.8rem' }}>{t('chooseRole')}</h2>
+          <p className="muted" style={{ margin: '4px 0 0' }}>Pick a workspace to open its screen.</p>
         </div>
 
-        <div className="grid-roles">
+        <div className="roles">
+          <Link to="/t/T1" className="role wide">
+            <div className="role-ico" style={{ background: 'var(--brand-soft)' }}>🍽️</div>
+            <div className="grow">
+              <h3>{t('guest')}</h3>
+              <p>Phone ordering: scan a table QR code (demo: Table T1), enter the table code, order and pay.</p>
+            </div>
+            <div className="role-cta">Open Table T1 →</div>
+          </Link>
           {ROLES.map((r) => (
-            <Link key={r.to} to={r.to} className="role-card">
-              <div className={`role-icon ${r.iconClass}`} aria-hidden="true">{r.icon}</div>
-              <h2>{t(r.titleKey)}</h2>
+            <Link key={r.to} to={r.to} className="role">
+              <div className="role-ico" style={{ background: r.bg }} aria-hidden="true">{r.icon}</div>
+              <h3>{t(r.titleKey)}</h3>
               <p>{r.desc}</p>
-              <div className="role-card-cta">{r.cta}</div>
+              <div className="role-cta">{r.cta} →</div>
             </Link>
           ))}
         </div>
 
-        <div className="card" style={{ marginTop: 22 }}>
-          <div className="row" style={{ marginBottom: 12 }}>
-            <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Quick Guest Table Links (QR targets)</h3>
+        <div className="card">
+          <div className="card-title">
+            <h2>Guest table links (QR targets)</h2>
             <span className="badge badge-neutral">Scan or tap</span>
           </div>
-          <div className="row-gap">
+          <div className="chips">
             {TABLES.map((label) => (
-              <Link key={label} to={`/t/${label}`} className="btn btn-sm btn-outline table-chip">
-                {label}
-              </Link>
+              <Link key={label} to={`/t/${label}`} className="chip">{label}</Link>
             ))}
           </div>
         </div>
-      </main>
+      </section>
     </div>
   );
 }

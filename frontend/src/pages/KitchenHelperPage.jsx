@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch, createSocket } from '../api.js';
 import { t } from '../i18n/index.js';
-import { KpiCard, StaffShell, StatusBadge } from '../components/Shared.jsx';
+import { KpiStatCard } from '../components/KpiStatCard.jsx';
+import { StaffSidebarLayout } from '../components/StaffSidebarLayout.jsx';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 
-export default function Helper({ token, staff, onLogout }) {
+export default function KitchenHelperPage({ token, staff, onLogout }) {
   const [nav, setNav] = useState('overview');
   const [orders, setOrders] = useState([]);
   const [requests, setRequests] = useState([]);
@@ -187,7 +189,7 @@ export default function Helper({ token, staff, onLogout }) {
   );
 
   return (
-    <StaffShell
+    <StaffSidebarLayout
       title={t('helperFlow.title')}
       subtitle={`${staff.name} · ready tickets & chef prep requests`}
       staff={staff}
@@ -201,10 +203,10 @@ export default function Helper({ token, staff, onLogout }) {
       {error && <div className="alert alert-error">{error}</div>}
 
       <div className="kpi-grid">
-        <KpiCard icon="🧑‍🍳" tone="amber" value={openRequests.length} label="Open prep requests" />
-        <KpiCard icon="⏳" tone="blue" value={inProgressRequests.length} label="In progress" />
-        <KpiCard icon="🛍️" tone="green" value={awaitingHandoff.length} label="Awaiting handoff" />
-        <KpiCard icon="✓" tone="purple" value={handedOffOrders.length} label="Handed to waiter" />
+        <KpiStatCard icon="🧑‍🍳" tone="amber" value={openRequests.length} label="Open prep requests" />
+        <KpiStatCard icon="⏳" tone="blue" value={inProgressRequests.length} label="In progress" />
+        <KpiStatCard icon="🛍️" tone="green" value={awaitingHandoff.length} label="Awaiting handoff" />
+        <KpiStatCard icon="✓" tone="purple" value={handedOffOrders.length} label="Handed to waiter" />
       </div>
 
       {nav === 'overview' && (
@@ -216,6 +218,6 @@ export default function Helper({ token, staff, onLogout }) {
       )}
       {nav === 'requests' && renderRequestsPanel()}
       {nav === 'ready' && renderReadyPanel()}
-    </StaffShell>
+    </StaffSidebarLayout>
   );
 }

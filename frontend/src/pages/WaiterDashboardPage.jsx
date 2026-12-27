@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch, createSocket } from '../api.js';
 import { t } from '../i18n/index.js';
-import { KpiCard, StaffShell, StatusBadge } from '../components/Shared.jsx';
+import { KpiStatCard } from '../components/KpiStatCard.jsx';
+import { StaffSidebarLayout } from '../components/StaffSidebarLayout.jsx';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 
-export default function Waiter({ token, staff, onLogout }) {
+export default function WaiterDashboardPage({ token, staff, onLogout }) {
   const [nav, setNav] = useState('overview');
   const [tables, setTables] = useState([]);
   const [calls, setCalls] = useState([]);
@@ -236,7 +238,7 @@ export default function Waiter({ token, staff, onLogout }) {
   );
 
   return (
-    <StaffShell
+    <StaffSidebarLayout
       title={t('waiterFlow.title')}
       subtitle={`${staff.name} · floor control`}
       staff={staff}
@@ -251,10 +253,10 @@ export default function Waiter({ token, staff, onLogout }) {
       {notice && <div className="alert alert-success">{notice}</div>}
 
       <div className="kpi-grid">
-        <KpiCard icon="🔔" tone="red" value={calls.length} label="Open help calls" />
-        <KpiCard icon="🍽️" tone="green" value={readyOrders.length} label="Ready to deliver" />
-        <KpiCard icon="👥" tone="blue" value={occupiedCount} label="Tables occupied" />
-        <KpiCard icon="✓" tone="amber" value={freeCount} label="Tables free" />
+        <KpiStatCard icon="🔔" tone="red" value={calls.length} label="Open help calls" />
+        <KpiStatCard icon="🍽️" tone="green" value={readyOrders.length} label="Ready to deliver" />
+        <KpiStatCard icon="👥" tone="blue" value={occupiedCount} label="Tables occupied" />
+        <KpiStatCard icon="✓" tone="amber" value={freeCount} label="Tables free" />
       </div>
 
       {nav === 'overview' && (
@@ -269,6 +271,6 @@ export default function Waiter({ token, staff, onLogout }) {
       {nav === 'calls' && renderCalls()}
       {nav === 'deliver' && renderReady()}
       {nav === 'tables' && renderTables()}
-    </StaffShell>
+    </StaffSidebarLayout>
   );
 }

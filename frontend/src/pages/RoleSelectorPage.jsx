@@ -47,7 +47,7 @@ const ROLES = [
   },
 ];
 
-export default function Home() {
+export default function RoleSelectorPage() {
   return (
     <div>
       <header className="app-header">

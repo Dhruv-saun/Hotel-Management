@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch, createSocket } from '../api.js';
 import { t } from '../i18n/index.js';
-import { KpiCard, Modal, StaffShell, StatusBadge } from '../components/Shared.jsx';
+import { KpiStatCard } from '../components/KpiStatCard.jsx';
+import { ModalDialog } from '../components/ModalDialog.jsx';
+import { StaffSidebarLayout } from '../components/StaffSidebarLayout.jsx';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 
-export default function Chef({ token, staff, onLogout }) {
+export default function ChefKitchenPage({ token, staff, onLogout }) {
   const [nav, setNav] = useState('queue');
   const [orders, setOrders] = useState([]);
   const [menuItems, setMenuItems] = useState([]);
@@ -233,7 +236,7 @@ export default function Chef({ token, staff, onLogout }) {
   );
 
   return (
-    <StaffShell
+    <StaffSidebarLayout
       title={t('chefFlow.title')}
       subtitle={`${staff.name} · kitchen display`}
       staff={staff}
@@ -248,10 +251,10 @@ export default function Chef({ token, staff, onLogout }) {
       {notice && <div className="alert alert-info">{notice}</div>}
 
       <div className="kpi-grid">
-        <KpiCard icon="⏳" tone="amber" value={queuedOrders.length} label="Queued" />
-        <KpiCard icon="🔥" tone="orange" value={cookingOrders.length} label="Cooking now" />
-        <KpiCard icon="⚠️" tone="purple" value={lateOrders.length} label="Running late" />
-        <KpiCard icon="🧑‍🍳" tone="blue" value={activeHelperReqs.length} label="Helper requests" />
+        <KpiStatCard icon="⏳" tone="amber" value={queuedOrders.length} label="Queued" />
+        <KpiStatCard icon="🔥" tone="orange" value={cookingOrders.length} label="Cooking now" />
+        <KpiStatCard icon="⚠️" tone="purple" value={lateOrders.length} label="Running late" />
+        <KpiStatCard icon="🧑‍🍳" tone="blue" value={activeHelperReqs.length} label="Helper requests" />
       </div>
 
       {nav === 'queue' && (
@@ -406,7 +409,7 @@ export default function Chef({ token, staff, onLogout }) {
       )}
 
       {rejectOrder && (
-        <Modal title={`Reject order #${rejectOrder.id}`} onClose={() => setRejectOrder(null)}>
+        <ModalDialog title={`Reject order #${rejectOrder.id}`} onClose={() => setRejectOrder(null)}>
           <form onSubmit={confirmReject}>
             <div className="field">
               <label htmlFor="reject-reason">Reason shown to guest</label>
@@ -423,8 +426,8 @@ export default function Chef({ token, staff, onLogout }) {
               <button type="button" className="btn btn-outline" onClick={() => setRejectOrder(null)}>Cancel</button>
             </div>
           </form>
-        </Modal>
+        </ModalDialog>
       )}
-    </StaffShell>
+    </StaffSidebarLayout>
   );
 }

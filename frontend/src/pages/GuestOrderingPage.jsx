@@ -8,75 +8,15 @@ import {
   clearGuestToken,
 } from '../api.js';
 import { t } from '../i18n/index.js';
-import { Modal, RoleHeader, StatusBadge } from '../components/Shared.jsx';
+import { DishMenuCard, CATEGORY_ICONS } from '../components/DishMenuCard.jsx';
+import { OrderProgressStepper } from '../components/OrderProgressStepper.jsx';
+import { BillReceiptCard } from '../components/BillReceiptCard.jsx';
+import { QuantityStepperInput, parseQuantityValue } from '../components/QuantityStepperInput.jsx';
+import { ModalDialog } from '../components/ModalDialog.jsx';
+import { PageHeader } from '../components/PageHeader.jsx';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 
-const CATEGORY_ICONS = {
-  breads: '🫓',
-  starters: '🍢',
-  mains: '🍛',
-  drinks: '🥤',
-  desserts: '🍮',
-};
-
-const DISH_IMAGES = {
-  'Paneer Tikka': '/dishes/paneer-tikka.jpg',
-  'Chicken Tandoori (Half)': '/dishes/chicken-tandoori.jpg',
-  'Garlic Naan': '/dishes/garlic-naan.jpg',
-  'Butter Roti': '/dishes/butter-roti.jpg',
-  'Veg Seekh Kebab': '/dishes/veg-seekh-kebab.jpg',
-  'Grilled Chicken Skewers': '/dishes/grilled-chicken-skewers.jpg',
-  'Dal Makhani': '/dishes/dal-makhani.jpg',
-  'Paneer Butter Masala': '/dishes/paneer-butter-masala.jpg',
-  'Veg Biryani': '/dishes/veg-biryani.jpg',
-  'Chicken Curry': '/dishes/chicken-curry.jpg',
-  'Jeera Rice': '/dishes/jeera-rice.jpg',
-  'Masala Chai': '/dishes/masala-chai.jpg',
-  'Fresh Lime Soda': '/dishes/fresh-lime-soda.jpg',
-  'Gulab Jamun': '/dishes/gulab-jamun.jpg',
-};
-
-function DishCardMedia({ item }) {
-  const [imgFailed, setImgFailed] = useState(false);
-  const src = item.image_url || DISH_IMAGES[item.name];
-  return (
-    <div className={`menu-card-media dish-thumb-${item.category}`}>
-      {src && !imgFailed ? (
-        <img
-          src={src}
-          alt={item.name}
-          loading="lazy"
-          decoding="async"
-          onError={() => setImgFailed(true)}
-        />
-      ) : (
-        <span className="media-fallback-emoji" aria-hidden="true">
-          {CATEGORY_ICONS[item.category] || '🍽️'}
-        </span>
-      )}
-      <span className="menu-card-station">{item.station}</span>
-    </div>
-  );
-}
-
-const ORDER_STEPS = ['queued', 'cooking', 'ready', 'served'];
-const STEP_LABELS = { queued: 'Queued', cooking: 'Cooking', ready: 'Ready', served: 'Delivered' };
-
-function OrderStepper({ status }) {
-  const idx = ORDER_STEPS.indexOf(status);
-  if (idx === -1) return null;
-  return (
-    <div className="order-stepper" aria-label={`Order progress: ${status}`}>
-      {ORDER_STEPS.map((st, i) => (
-        <div key={st} className={`order-step ${i < idx ? 'done' : i === idx ? 'active' : ''}`}>
-          <div className="order-step-bar" />
-          <span>{STEP_LABELS[st]}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export default function Guest() {
+export default function GuestOrderingPage() {
   const { label } = useParams();
   const tableLabel = String(label || 'T1').toUpperCase();
 
@@ -206,16 +146,9 @@ export default function Guest() {
     }
   }
 
-  function parseQty(raw, maxStock) {
-    const n = parseInt(String(raw), 10);
-    if (Number.isNaN(n) || n < 1) return 1;
-    if (maxStock && n > maxStock) return maxStock;
-    return n;
-  }
-
   function addToCart() {
     if (!selectedItem) return;
-    const qty = parseQty(itemQty, selectedItem.stock_quantity);
+    const qty = parseQuantityValue(itemQty, selectedItem.stock_quantity);
     setCart((prev) => [
       ...prev,
       {
@@ -285,7 +218,7 @@ export default function Guest() {
     if (!editingLine) return;
     setError('');
     try {
-      const qty = parseQty(editQty);
+      const qty = parseQuantityValue(editQty);
       await apiFetch(`/api/guest/orders/${editingLine.orderId}/items/${editingLine.item.id}`, {
         method: 'PATCH',
         token: guestToken,
@@ -344,7 +277,7 @@ export default function Guest() {
 
   return (
     <div>
-      <RoleHeader
+      <PageHeader
         title={`Table ${tableLabel}`}
         tableBadge={tableLabel}
         subtitle={guestState?.session ? `Session #${guestState.session.id}` : 'Guest menu'}
@@ -354,7 +287,7 @@ export default function Guest() {
             🛎️ {t('guestFlow.callWaiter')}
           </button>
         )}
-      </RoleHeader>
+      </PageHeader>
 
       <main className={!guestToken || view === 'menu' ? 'guest-menu-container' : 'container-narrow'}>
         {reconnecting && <div className="alert alert-warn">{t('reconnecting')}</div>}
@@ -479,29 +412,16 @@ export default function Guest() {
             ) : (
               <div className="menu-grid">
                 {filteredMenu.map((item) => (
-                  <article className="menu-card" key={item.id}>
-                    <DishCardMedia item={item} />
-                    <div className="menu-card-body">
-                      <h3>{item.name}</h3>
-                      <div className="menu-card-desc">{item.description}</div>
-                      <div className="menu-card-footer">
-                        <span className="price">{t('currency')}{Number(item.price).toFixed(2)}</span>
-                        <button
-                          type="button"
-                          className="btn btn-primary dish-add-btn"
-                          aria-label={t('guestFlow.addToCart')}
-                          disabled={!guestToken || billPaid}
-                          onClick={() => {
-                            setSelectedItem(item);
-                            setItemQty('1');
-                            setItemNote('');
-                          }}
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  </article>
+                  <DishMenuCard
+                    key={item.id}
+                    item={item}
+                    disabled={!guestToken || billPaid}
+                    onSelectDish={(dish) => {
+                      setSelectedItem(dish);
+                      setItemQty('1');
+                      setItemNote('');
+                    }}
+                  />
                 ))}
               </div>
             )}
@@ -520,7 +440,7 @@ export default function Guest() {
                     <strong>Order #{order.id} <span className="muted">({order.station_group})</span></strong>
                     <StatusBadge status={order.status} />
                   </div>
-                  <OrderStepper status={order.status} />
+                  <OrderProgressStepper status={order.status} />
                   <div className="muted" style={{ marginBottom: 8 }}>
                     {t('guestFlow.fixedQuote', { min: order.time_quote })}
                     {order.status !== 'queued' && order.status !== 'cancelled' && order.status !== 'rejected' && (
@@ -589,56 +509,18 @@ export default function Guest() {
 
         {/* Bill View */}
         {guestToken && view === 'bill' && !sessionClosed && (
-          <div className="card">
-            <h2 style={{ margin: '0 0 8px' }}>Your Bill</h2>
-            <div className="row" style={{ marginBottom: 12 }}>
-              <span className="muted">Total due</span>
-              <strong style={{ fontSize: '1.35rem' }}>
-                {t('currency')}{guestState?.bill ? Number(guestState.bill.total).toFixed(2) : guestState?.running_total}
-              </strong>
-            </div>
-            <div className="alert alert-info" style={{ fontSize: '0.84rem' }}>
-              {t('guestFlow.simulatedNotice')}
-            </div>
-
-            {!guestState?.bill ? (
-              <>
-                <div className="field">
-                  <label htmlFor="pay-mode">{t('guestFlow.choosePayment')}</label>
-                  <select
-                    id="pay-mode"
-                    className="select"
-                    value={paymentMode}
-                    onChange={(e) => setPaymentMode(e.target.value)}
-                  >
-                    <option value="upi">UPI (Pay online)</option>
-                    <option value="cash">Cash (Pay at table)</option>
-                    <option value="card">Card (Pay at table)</option>
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-block"
-                  onClick={() => requestBill(paymentMode)}
-                >
-                  {t('guestFlow.requestBill')}
-                </button>
-              </>
-            ) : guestState.bill.payment_status === 'paid' ? (
-              <div className="alert alert-success">
-                Paid via {guestState.bill.payment_mode.toUpperCase()}.
-                {guestState.paid_waiting_for_food && ` ${t('guestFlow.paidWaiting')}`}
-              </div>
-            ) : guestState.bill.payment_mode === 'upi' ? (
-              <button type="button" className="btn btn-success btn-block" onClick={payUpi}>
-                {t('guestFlow.payUpi')}
-              </button>
-            ) : (
-              <div className="alert alert-warn">
-                {t('guestFlow.payAtTable', { mode: guestState.bill.payment_mode.toUpperCase() })}
-              </div>
-            )}
-          </div>
+          <BillReceiptCard
+            tableLabel={tableLabel}
+            session={guestState?.session}
+            orders={guestState?.orders || []}
+            bill={guestState?.bill || null}
+            runningTotal={guestState?.running_total || 0}
+            paymentMode={paymentMode}
+            onChangePaymentMode={setPaymentMode}
+            onRequestBill={requestBill}
+            onPayUpi={payUpi}
+            paidWaitingForFood={Boolean(guestState?.paid_waiting_for_food)}
+          />
         )}
 
         <div className="spacer-bottom" />
@@ -658,7 +540,7 @@ export default function Guest() {
 
       {/* Item Detail Modal */}
       {selectedItem && (
-        <Modal title={selectedItem.name} onClose={() => setSelectedItem(null)}>
+        <ModalDialog title={selectedItem.name} onClose={() => setSelectedItem(null)}>
           <p className="muted" style={{ marginTop: 0 }}>{selectedItem.description}</p>
           <div className="row" style={{ marginBottom: 12 }}>
             <span className="price">{t('currency')}{Number(selectedItem.price).toFixed(2)}</span>
@@ -666,37 +548,12 @@ export default function Guest() {
           </div>
           <div className="field">
             <label htmlFor="item-qty">Quantity</label>
-            <div className="qty-stepper">
-              <button
-                type="button"
-                className="btn btn-outline btn-qty"
-                onClick={() => setItemQty(String(Math.max(1, parseQty(itemQty, selectedItem.stock_quantity) - 1)))}
-              >
-                −
-              </button>
-              <input
-                id="item-qty"
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                className="input qty-input"
-                value={itemQty}
-                onFocus={(e) => e.target.select()}
-                onChange={(e) => {
-                  const digits = e.target.value.replace(/[^0-9]/g, '');
-                  setItemQty(digits);
-                }}
-                onBlur={() => setItemQty(String(parseQty(itemQty, selectedItem.stock_quantity)))}
-              />
-              <button
-                type="button"
-                className="btn btn-outline btn-qty"
-                onClick={() => setItemQty(String(Math.min(selectedItem.stock_quantity || 99, parseQty(itemQty, selectedItem.stock_quantity) + 1)))}
-              >
-                +
-              </button>
-              <span className="muted" style={{ marginLeft: 4 }}>Max {selectedItem.stock_quantity}</span>
-            </div>
+            <QuantityStepperInput
+              id="item-qty"
+              value={itemQty}
+              onChange={setItemQty}
+              maxStock={selectedItem.stock_quantity}
+            />
           </div>
           <div className="field">
             <label htmlFor="item-note">Special note</label>
@@ -709,14 +566,14 @@ export default function Guest() {
             />
           </div>
           <button type="button" className="btn btn-primary btn-block" onClick={addToCart}>
-            Add to basket · {t('currency')}{(Number(selectedItem.price) * parseQty(itemQty, selectedItem.stock_quantity)).toFixed(2)}
+            Add to basket · {t('currency')}{(Number(selectedItem.price) * parseQuantityValue(itemQty, selectedItem.stock_quantity)).toFixed(2)}
           </button>
-        </Modal>
+        </ModalDialog>
       )}
 
       {/* Cart Modal */}
       {showCart && (
-        <Modal title={t('guestFlow.cartTitle')} onClose={() => setShowCart(false)}>
+        <ModalDialog title={t('guestFlow.cartTitle')} onClose={() => setShowCart(false)}>
           {distinctCartStations.size > 1 && (
             <div className="alert alert-info">
               All items placed together go as 1 single order on your table&apos;s bill.
@@ -747,42 +604,20 @@ export default function Guest() {
           <button type="button" className="btn btn-primary btn-block" onClick={placeOrder}>
             {t('guestFlow.placeOrder')}
           </button>
-        </Modal>
+        </ModalDialog>
       )}
 
       {/* Edit Order Line Modal */}
       {editingLine && (
-        <Modal title={`Edit ${editingLine.item.name}`} onClose={() => setEditingLine(null)}>
+        <ModalDialog title={`Edit ${editingLine.item.name}`} onClose={() => setEditingLine(null)}>
           <form onSubmit={saveEditLine}>
             <div className="field">
               <label htmlFor="edit-qty">Quantity</label>
-              <div className="qty-stepper">
-                <button
-                  type="button"
-                  className="btn btn-outline btn-qty"
-                  onClick={() => setEditQty(String(Math.max(1, parseQty(editQty) - 1)))}
-                >
-                  −
-                </button>
-                <input
-                  id="edit-qty"
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  className="input qty-input"
-                  value={editQty}
-                  onFocus={(e) => e.target.select()}
-                  onChange={(e) => setEditQty(e.target.value.replace(/[^0-9]/g, ''))}
-                  onBlur={() => setEditQty(String(parseQty(editQty)))}
-                />
-                <button
-                  type="button"
-                  className="btn btn-outline btn-qty"
-                  onClick={() => setEditQty(String(parseQty(editQty) + 1))}
-                >
-                  +
-                </button>
-              </div>
+              <QuantityStepperInput
+                id="edit-qty"
+                value={editQty}
+                onChange={setEditQty}
+              />
             </div>
             <div className="field">
               <label htmlFor="edit-note">Special note</label>
@@ -795,7 +630,7 @@ export default function Guest() {
             </div>
             <button type="submit" className="btn btn-primary btn-block">Save changes</button>
           </form>
-        </Modal>
+        </ModalDialog>
       )}
     </div>
   );

@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { apiFetch, createSocket, downloadFile } from '../api.js';
 import { t } from '../i18n/index.js';
-import { KpiCard, StaffShell, StatusBadge } from '../components/Shared.jsx';
+import { KpiStatCard } from '../components/KpiStatCard.jsx';
+import { StaffSidebarLayout } from '../components/StaffSidebarLayout.jsx';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 
-export default function Admin({ token, staff, onLogout }) {
+export default function AdminConsolePage({ token, staff, onLogout }) {
   const [nav, setNav] = useState('tables');
   const [tables, setTables] = useState([]);
   const [selectedTableId, setSelectedTableId] = useState(null);
@@ -18,6 +20,9 @@ export default function Admin({ token, staff, onLogout }) {
 
   // Setup forms
   const [newTableLabel, setNewTableLabel] = useState('');
+  const [qrBaseUrl, setQrBaseUrl] = useState(() =>
+    typeof window !== 'undefined' ? window.location.origin : ''
+  );
   const [newStaff, setNewStaff] = useState({ name: '', role: 'waiter', pin: '' });
   const [newStation, setNewStation] = useState({ name: '', label: '' });
   const [newDish, setNewDish] = useState({
@@ -303,7 +308,7 @@ export default function Admin({ token, staff, onLogout }) {
   ];
 
   return (
-    <StaffShell
+    <StaffSidebarLayout
       title={t('adminFlow.title')}
       subtitle={`${staff.name} · restaurant overview`}
       staff={staff}
@@ -330,11 +335,11 @@ export default function Admin({ token, staff, onLogout }) {
       {nav === 'tables' && (
         <>
           <div className="kpi-grid">
-            <KpiCard icon="✓" tone="green" value={freeTables} label="Free tables" />
-            <KpiCard icon="👥" tone="blue" value={occupiedTables} label="Occupied" />
-            <KpiCard icon="💳" tone="amber" value={awaitingPayment.length} label="Awaiting payment" />
-            <KpiCard icon="🔔" tone="red" value={alerts.escalated_calls?.length || 0} label="Escalated calls" />
-            <KpiCard icon="🧾" tone="purple" value={`${t('currency')}${Math.round(openBillsTotal)}`} label="Open bills total" />
+            <KpiStatCard icon="✓" tone="green" value={freeTables} label="Free tables" />
+            <KpiStatCard icon="👥" tone="blue" value={occupiedTables} label="Occupied" />
+            <KpiStatCard icon="💳" tone="amber" value={awaitingPayment.length} label="Awaiting payment" />
+            <KpiStatCard icon="🔔" tone="red" value={alerts.escalated_calls?.length || 0} label="Escalated calls" />
+            <KpiStatCard icon="🧾" tone="purple" value={`${t('currency')}${Math.round(openBillsTotal)}`} label="Open bills total" />
           </div>
 
           <div className="admin-floor-split">
@@ -460,10 +465,10 @@ export default function Admin({ token, staff, onLogout }) {
       {nav === 'payments' && (
         <>
           <div className="kpi-grid">
-            <KpiCard icon="💵" tone="green" value={`${t('currency')}${Math.round(collectedTotal)}`} label="Collected" />
-            <KpiCard icon="🧾" tone="blue" value={payments.length} label="Payments" />
-            <KpiCard icon="📱" tone="purple" value={payments.filter((p) => p.mode === 'upi').length} label="UPI" />
-            <KpiCard icon="👤" tone="amber" value={payments.filter((p) => p.mode !== 'upi').length} label="Cash / card" />
+            <KpiStatCard icon="💵" tone="green" value={`${t('currency')}${Math.round(collectedTotal)}`} label="Collected" />
+            <KpiStatCard icon="🧾" tone="blue" value={payments.length} label="Payments" />
+            <KpiStatCard icon="📱" tone="purple" value={payments.filter((p) => p.mode === 'upi').length} label="UPI" />
+            <KpiStatCard icon="👤" tone="amber" value={payments.filter((p) => p.mode !== 'upi').length} label="Cash / card" />
           </div>
 
           <div className="payments-split">
@@ -598,20 +603,32 @@ export default function Admin({ token, staff, onLogout }) {
                 required
               />
               <button type="submit" className="btn btn-primary">Add Table</button>
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 220 }}
+                placeholder="QR base URL (defaults to current server)"
+                value={qrBaseUrl}
+                onChange={(e) => setQrBaseUrl(e.target.value)}
+                title="Every QR code points to <QR base URL>/t/<TableLabel>"
+              />
             </form>
             <div className="qr-grid">
-              {tables.map((tbl) => (
-                <div className="qr-card" key={tbl.id}>
-                  <QRCodeSVG value={tbl.qr_link} size={110} />
-                  <div style={{ fontWeight: 700, marginTop: 6 }}>{tbl.label}</div>
-                  <div className="muted" style={{ fontSize: '0.72rem', wordBreak: 'break-all', marginBottom: 8 }}>
-                    {tbl.qr_link}
+              {tables.map((tbl) => {
+                const cleanBase = (qrBaseUrl || window.location.origin).replace(/\/$/, '');
+                const liveQrUrl = `${cleanBase}/t/${tbl.label}`;
+                return (
+                  <div className="qr-card" key={tbl.id}>
+                    <QRCodeSVG value={liveQrUrl} size={128} />
+                    <div style={{ fontWeight: 700, marginTop: 6 }}>{tbl.label}</div>
+                    <div className="muted" style={{ fontSize: '0.7rem', wordBreak: 'break-all', marginBottom: 8 }}>
+                      {liveQrUrl}
+                    </div>
+                    <button type="button" className="btn btn-sm btn-danger no-print" onClick={() => removeTable(tbl)}>
+                      Remove
+                    </button>
                   </div>
-                  <button type="button" className="btn btn-sm btn-danger no-print" onClick={() => removeTable(tbl)}>
-                    Remove
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -804,6 +821,6 @@ export default function Admin({ token, staff, onLogout }) {
           </div>
         </>
       )}
-    </StaffShell>
+    </StaffSidebarLayout>
   );
 }

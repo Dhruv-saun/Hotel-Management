@@ -10,8 +10,8 @@ async function main() {
   const { server, startBackgroundJobs, stopBackgroundJobs } = createApp({ pool });
   await startBackgroundJobs();
 
-  server.listen(config.port, () => {
-    console.log(`Hotel Table Manager API listening on http://localhost:${config.port} (${config.nodeEnv})`);
+  server.listen(config.port, '0.0.0.0', () => {
+    console.log(`Hotel Table Manager API listening on http://127.0.0.1:${config.port} (${config.nodeEnv})`);
   });
 
   const shutdown = () => {

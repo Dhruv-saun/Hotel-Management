@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { apiFetch } from '../api.js';
 import { t } from '../i18n/index.js';
-import { RoleHeader } from '../components/Shared.jsx';
+import { PageHeader } from '../components/PageHeader.jsx';
 
-export default function StaffLogin({ onLogin, initialRole }) {
+export default function StaffLoginPage({ onLogin, initialRole }) {
   const [name, setName] = useState('');
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
@@ -32,7 +32,7 @@ export default function StaffLogin({ onLogin, initialRole }) {
 
   return (
     <div>
-      <RoleHeader title={t('staff.loginTitle')} subtitle={subtitle} />
+      <PageHeader title={t('staff.loginTitle')} subtitle={subtitle} />
       <main className="container-narrow" style={{ marginTop: 28 }}>
         <div className="card">
           <h2 style={{ margin: '0 0 6px' }}>{t('staff.loginTitle')}</h2>

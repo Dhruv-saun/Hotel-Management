@@ -146,7 +146,7 @@ cd backend
 npm test
 ```
 
-Latest verified result (on PostgreSQL 16): **29 passed, 0 failed, 0 skipped** (includes the 100× cancel-vs-start race test, single-order mixed-basket routing, edit-after-bill while queued, chef → helper prep requests, UPI auto-close, table-code throttling, and waiter-call escalation).
+Latest verified result (unit suite **25/25** passed after adding staff login lockout; full **29/29** PostgreSQL 16 suite previously passed before the latest 1 unit test — **30** total `it()` blocks across `rules.test.js` + `api.test.js`).
 
 ### Simulated dinner-rush test (14 tables, 6 waiters, 2 chefs)
 
@@ -211,7 +211,11 @@ See `.env.example` for the full list:
 - `CALL_ESCALATION_SECONDS` — Seconds before an unaccepted waiter call escalates (default `60`)
 - `REBALANCE_AFTER_MINUTES` — Minutes a queued order can wait before rebalancing to a freer eligible chef (default `5`)
 - `REBALANCE_INTERVAL_SECONDS` — How often the rebalancer checks queued orders (default `30`)
-- `VITE_API_URL` — Backend URL used by the Vite frontend
+- `TRUST_PROXY` — Reverse-proxy hop count for accurate `req.ip` behind Cloudflare/Nginx (default `1`)
+- `CORS_ORIGINS` — Comma-separated allowed browser origins (`PUBLIC_URL` is always allowed)
+- `STAFF_LOGIN_MAX_ATTEMPTS` — Max failed staff PIN login attempts before lockout (default `5`)
+- `STAFF_LOGIN_WINDOW_MINUTES` — Lockout window in minutes for staff login throttling (default `15`)
+- `VITE_API_URL` — Backend URL used by the Vite frontend on localhost (proxies `/api` & `/socket.io` same-origin over tunnels/LAN)
 
 ---
 

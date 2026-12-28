@@ -316,4 +316,146 @@ describe('API & Socket.IO integration tests (PostgreSQL)', () => {
     ]);
     assert.equal([a1.status === 200, a2.status === 200].filter(Boolean).length, 1);
   });
+
+  it('voids queued orders via staff endpoint, returns stock, and refuses voiding cooking orders', async (t) => {
+    if (!dbAvailable) return t.skip('Postgres not running');
+
+    const waiter = await login('Waiter Arjun');
+    const chef = await login('Chef Asha (General)');
+    const t1 = (await req('/api/tables', { token: waiter.token })).json.tables.find((x) => x.label === 'T1');
+    const seat = await req(`/api/waiter/tables/${t1.id}/seat`, { method: 'POST', token: waiter.token });
+    const guest = await req('/api/guest/join', {
+      method: 'POST',
+      body: { tableLabel: 'T1', code: seat.json.session.code },
+    });
+    const menu = (await req('/api/menu')).json.items;
+    const dal = menu.find((m) => m.name === 'Dal Makhani');
+    const startStock = dal.stock_quantity;
+
+    const ordRes = await req('/api/guest/orders', {
+      method: 'POST',
+      token: guest.json.token,
+      body: { items: [{ menu_item_id: dal.id, quantity: 2 }] },
+    });
+    const oid = ordRes.json.orders[0].id;
+
+    // Void queued order -> returns stock
+    const voidRes = await req(`/api/staff/orders/${oid}/void`, {
+      method: 'POST',
+      token: waiter.token,
+      body: { reason: 'Prank order' },
+    });
+    assert.equal(voidRes.status, 200);
+    assert.equal(voidRes.json.order.status, 'cancelled');
+    const afterMenu = (await req('/api/menu')).json.items;
+    assert.equal(afterMenu.find((m) => m.id === dal.id).stock_quantity, startStock);
+
+    // Cooking order cannot be voided
+    const ord2 = await req('/api/guest/orders', {
+      method: 'POST',
+      token: guest.json.token,
+      body: { items: [{ menu_item_id: dal.id, quantity: 1 }] },
+    });
+    const oid2 = ord2.json.orders[0].id;
+    const chefTok = ord2.json.orders[0].assigned_chef_id === chef.staff.id
+      ? chef.token
+      : (await login('Chef Vikram (Tandoor)')).token;
+    assert.equal((await req(`/api/chef/orders/${oid2}/start`, { method: 'POST', token: chefTok })).status, 200);
+    assert.equal((await req(`/api/staff/orders/${oid2}/void`, { method: 'POST', token: waiter.token })).status, 409);
+  });
+
+  it('tracks collected_by_id on cash payments and returns staff name in Admin payment history', async (t) => {
+    if (!dbAvailable) return t.skip('Postgres not running');
+
+    const waiter = await login('Waiter Meera');
+    const admin = await login('Admin');
+    const t2 = (await req('/api/tables', { token: waiter.token })).json.tables.find((x) => x.label === 'T2');
+    const seat = await req(`/api/waiter/tables/${t2.id}/seat`, { method: 'POST', token: waiter.token });
+    const guest = await req('/api/guest/join', {
+      method: 'POST',
+      body: { tableLabel: 'T2', code: seat.json.session.code },
+    });
+    const chai = (await req('/api/menu')).json.items.find((m) => m.name === 'Masala Chai');
+    await req('/api/guest/orders', {
+      method: 'POST',
+      token: guest.json.token,
+      body: { items: [{ menu_item_id: chai.id, quantity: 2 }] },
+    });
+    await req('/api/guest/bill', {
+      method: 'POST',
+      token: guest.json.token,
+      body: { payment_mode: 'cash' },
+    });
+    const collect = await req(`/api/waiter/sessions/${seat.json.session.id}/collect`, {
+      method: 'POST',
+      token: waiter.token,
+      body: { mode: 'cash' },
+    });
+    assert.equal(collect.status, 200);
+
+    const history = await req('/api/admin/payments', { token: admin.token });
+    assert.equal(history.status, 200);
+    assert.equal(history.json.payments.length, 1);
+    assert.equal(history.json.payments[0].collected_by_name, 'Waiter Meera');
+    assert.equal(history.json.payments[0].collected_by_role, 'waiter');
+  });
+
+  it('exports orders as a valid XLSX spreadsheet for Admin', async (t) => {
+    if (!dbAvailable) return t.skip('Postgres not running');
+
+    const admin = await login('Admin');
+    const res = await fetch(`${baseUrl}/api/admin/export?format=xlsx`, {
+      headers: { Authorization: `Bearer ${admin.token}` },
+    });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') || '', /spreadsheetml\.sheet/);
+    const buf = new Uint8Array(await res.arrayBuffer());
+    // XLSX is a ZIP archive starting with 'PK' (0x50 0x4b)
+    assert.equal(buf[0], 0x50);
+    assert.equal(buf[1], 0x4b);
+  });
+
+  it('enforces Admin delete safeguards for self, open tables, and unused staff/tables', async (t) => {
+    if (!dbAvailable) return t.skip('Postgres not running');
+
+    const admin = await login('Admin');
+    const waiter = await login('Waiter Arjun');
+
+    // Cannot delete self
+    assert.equal(
+      (await req(`/api/admin/staff/${admin.staff.id}`, { method: 'DELETE', token: admin.token })).status,
+      409
+    );
+
+    // Cannot delete table with an open session
+    const t1 = (await req('/api/tables', { token: admin.token })).json.tables.find((x) => x.label === 'T1');
+    await req(`/api/waiter/tables/${t1.id}/seat`, { method: 'POST', token: waiter.token });
+    assert.equal(
+      (await req(`/api/admin/tables/${t1.id}`, { method: 'DELETE', token: admin.token })).status,
+      409
+    );
+
+    // Can add & delete unused staff and unused table cleanly
+    const newStaff = await req('/api/admin/staff', {
+      method: 'POST',
+      token: admin.token,
+      body: { name: 'Temp Helper', role: 'helper', pin: '5678' },
+    });
+    assert.equal(newStaff.status, 201);
+    assert.equal(
+      (await req(`/api/admin/staff/${newStaff.json.staff.id}`, { method: 'DELETE', token: admin.token })).status,
+      200
+    );
+
+    const newTbl = await req('/api/admin/tables', {
+      method: 'POST',
+      token: admin.token,
+      body: { label: 'T99' },
+    });
+    assert.equal(newTbl.status, 201);
+    assert.equal(
+      (await req(`/api/admin/tables/${newTbl.json.table.id}`, { method: 'DELETE', token: admin.token })).status,
+      200
+    );
+  });
 });

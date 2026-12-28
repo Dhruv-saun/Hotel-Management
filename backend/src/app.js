@@ -34,6 +34,9 @@ export function createApp(options = {}) {
   const callEscalationSeconds = options.callEscalationSeconds ?? config.callEscalationSeconds;
   const rebalanceAfterMinutes = options.rebalanceAfterMinutes ?? config.rebalanceAfterMinutes;
   const throttle = options.throttle || new CodeThrottle();
+  const staffLoginThrottle =
+    options.staffLoginThrottle ||
+    new CodeThrottle(config.staffLoginMaxAttempts, config.staffLoginWindowMinutes * 60 * 1000);
 
   const app = express();
   app.use(cors({ origin: true, credentials: true }));
@@ -123,18 +126,32 @@ export function createApp(options = {}) {
     if (!name || !pin) {
       return res.status(400).json({ error: 'Name and PIN are required.' });
     }
+    const nameKey = String(name).trim().toLowerCase();
+    const ipKey = req.ip || req.socket?.remoteAddress || 'unknown';
+
+    const lock = staffLoginThrottle.isBlocked(nameKey, ipKey);
+    if (lock.blocked) {
+      return res.status(429).json({
+        error: `Too many failed login attempts. Account locked for ${lock.retryAfterSeconds}s.`,
+        retryAfterSeconds: lock.retryAfterSeconds,
+      });
+    }
+
     const result = await pool.query(
       `SELECT id, name, role, on_duty, pin_hash FROM staff WHERE LOWER(name) = LOWER($1)`,
       [String(name).trim()]
     );
     if (result.rows.length === 0) {
+      staffLoginThrottle.recordFailure(nameKey, ipKey);
       return res.status(401).json({ error: 'Invalid credentials.' });
     }
     const user = result.rows[0];
     const ok = await verifyPin(pin, user.pin_hash);
     if (!ok) {
+      staffLoginThrottle.recordFailure(nameKey, ipKey);
       return res.status(401).json({ error: 'Invalid credentials.' });
     }
+    staffLoginThrottle.clear(nameKey);
     const token = signStaffToken(user);
     res.json({
       token,
@@ -592,5 +609,5 @@ export function createApp(options = {}) {
     }
   }
 
-  return { app, server, io, escalator, throttle, startBackgroundJobs, stopBackgroundJobs };
+  return { app, server, io, escalator, throttle, staffLoginThrottle, startBackgroundJobs, stopBackgroundJobs };
 }

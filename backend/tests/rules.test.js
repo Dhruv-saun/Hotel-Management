@@ -219,6 +219,19 @@ describe('Availability, dashboard status, code gen, PIN policy, throttle & CSV',
     assert.equal(throttle.isBlocked('T1', '1.1.1.1', now + 61000).blocked, false);
   });
 
+  it('locks out staff login after max attempts and clears account key on success', () => {
+    const loginThrottle = new CodeThrottle(5, 15 * 60 * 1000);
+    const now = 50000;
+    for (let i = 0; i < 5; i += 1) {
+      loginThrottle.recordFailure('admin', '10.0.0.5', now);
+    }
+    assert.equal(loginThrottle.isBlocked('admin', '10.0.0.9', now).blocked, true);
+    assert.equal(loginThrottle.isBlocked('waiter', '10.0.0.5', now).blocked, true);
+    loginThrottle.clear('admin');
+    assert.equal(loginThrottle.isBlocked('admin', '10.0.0.9', now).blocked, false);
+    assert.equal(loginThrottle.isBlocked('admin', '10.0.0.9', now + 16 * 60 * 1000).blocked, false);
+  });
+
   it('escapes CSV values properly', () => {
     const csv = buildOrdersCsv([
       {

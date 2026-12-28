@@ -79,6 +79,7 @@ describe('API & Socket.IO integration tests (PostgreSQL)', () => {
   beforeEach(async () => {
     if (!dbAvailable) return;
     appCtx.throttle.resetAll();
+    appCtx.staffLoginThrottle.resetAll();
     await truncateAndSeed();
   });
 

@@ -30,6 +30,8 @@ export const config = {
   // In production, never fall back to a default PIN.
   devSeedPin: isProd ? null : (process.env.DEV_SEED_PIN || '1234'),
   tableCodeLength: Math.min(6, Math.max(4, Number(process.env.TABLE_CODE_LENGTH || 4))),
+  staffLoginMaxAttempts: Math.max(1, Number(process.env.STAFF_LOGIN_MAX_ATTEMPTS || 5)),
+  staffLoginWindowMinutes: Math.max(1, Number(process.env.STAFF_LOGIN_WINDOW_MINUTES || 15)),
   callEscalationSeconds: Math.max(1, Number(process.env.CALL_ESCALATION_SECONDS || 60)),
   rebalanceAfterMinutes: Math.max(0.05, Number(process.env.REBALANCE_AFTER_MINUTES || 5)),
   rebalanceIntervalSeconds: Math.max(5, Number(process.env.REBALANCE_INTERVAL_SECONDS || 30)),

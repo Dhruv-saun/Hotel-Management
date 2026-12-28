@@ -426,7 +426,13 @@ export function createApp(options = {}) {
   }));
 
   app.post('/api/waiter/sessions/:id/collect', requireStaff, requireRole('waiter', 'admin'), asyncHandler(async (req, res) => {
-    const result = await svc.collectCashOrCard(pool, Number(req.params.id), req.body?.mode, paymentProvider);
+    const result = await svc.collectCashOrCard(
+      pool,
+      Number(req.params.id),
+      req.body?.mode,
+      paymentProvider,
+      req.staff.id
+    );
     io.to(`session:${req.params.id}`).emit('bill:updated', result.bill);
     emitTablesUpdated();
     res.json(result);

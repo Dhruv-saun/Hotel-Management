@@ -300,6 +300,19 @@ export default function AdminConsolePage({ token, staff, onLogout }) {
   const cardTotal = payments.filter((p) => p.mode === 'card').reduce((s, p) => s + Number(p.amount || 0), 0);
   const modeDenom = Math.max(1, collectedTotal);
 
+  // Per-staff cash collection tally for end-of-shift handover
+  const cashByStaff = Object.values(
+    payments
+      .filter((p) => p.mode === 'cash')
+      .reduce((acc, p) => {
+        const key = p.collected_by_name || 'Unknown staff';
+        if (!acc[key]) acc[key] = { name: key, role: p.collected_by_role || '', total: 0, count: 0 };
+        acc[key].total += Number(p.amount || 0);
+        acc[key].count += 1;
+        return acc;
+      }, {})
+  ).sort((a, b) => b.total - a.total);
+
   const navItems = [
     { id: 'tables', icon: '⊞', label: t('adminFlow.tablesTab'), shortLabel: 'Tables' },
     { id: 'setup', icon: '⚙️', label: t('adminFlow.setupTab'), shortLabel: 'Setup' },
@@ -478,7 +491,7 @@ export default function AdminConsolePage({ token, staff, onLogout }) {
               ) : (
                 <table className="data-table">
                   <thead>
-                    <tr><th>ID</th><th>Table</th><th>Amount</th><th>Mode</th><th>Reference</th><th>Paid At</th></tr>
+                    <tr><th>ID</th><th>Table</th><th>Amount</th><th>Mode</th><th>Collected By</th><th>Reference</th><th>Paid At</th></tr>
                   </thead>
                   <tbody>
                     {payments.map((p) => (
@@ -487,6 +500,18 @@ export default function AdminConsolePage({ token, staff, onLogout }) {
                         <td><strong>{p.table_label}</strong></td>
                         <td className="price">{t('currency')}{Number(p.amount).toFixed(2)}</td>
                         <td><StatusBadge status="neutral" label={p.mode.toUpperCase()} /></td>
+                        <td>
+                          {p.mode === 'upi' ? (
+                            <span className="muted">Online (Direct)</span>
+                          ) : p.collected_by_name ? (
+                            <>
+                              <strong>{p.collected_by_name}</strong>
+                              {p.collected_by_role && <div className="muted" style={{ fontSize: '0.72rem' }}>{p.collected_by_role}</div>}
+                            </>
+                          ) : (
+                            <span className="muted">Not recorded</span>
+                          )}
+                        </td>
                         <td className="muted">{p.reference} {p.simulated ? '(simulated)' : ''}</td>
                         <td className="muted">{new Date(p.paid_at).toLocaleString()}</td>
                       </tr>
@@ -512,6 +537,25 @@ export default function AdminConsolePage({ token, staff, onLogout }) {
                     <strong style={{ fontSize: '0.84rem', minWidth: 52, textAlign: 'right' }}>{t('currency')}{Math.round(val)}</strong>
                   </div>
                 ))}
+              </div>
+              <div className="card">
+                <div className="row" style={{ marginBottom: 10 }}>
+                  <strong>Cash held by staff</strong>
+                  <span className="sidebar-badge" style={{ background: 'var(--primary)' }}>{cashByStaff.length}</span>
+                </div>
+                {cashByStaff.length === 0 ? (
+                  <div className="muted">No cash payments collected yet.</div>
+                ) : (
+                  cashByStaff.map((s) => (
+                    <div key={s.name} className="row" style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+                      <span>
+                        <strong>{s.name}</strong>
+                        <span className="muted"> · {s.count} {s.count === 1 ? 'bill' : 'bills'}</span>
+                      </span>
+                      <span className="price">{t('currency')}{s.total.toFixed(2)}</span>
+                    </div>
+                  ))
+                )}
               </div>
               <div className="card">
                 <div className="row" style={{ marginBottom: 10 }}>

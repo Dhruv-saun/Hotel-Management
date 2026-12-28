@@ -633,7 +633,13 @@ export async function payGuestBillUpi(pool, sessionId, paymentProvider = default
   }, pool);
 }
 
-export async function collectCashOrCard(pool, sessionId, mode, paymentProvider = defaultPaymentProvider) {
+export async function collectCashOrCard(
+  pool,
+  sessionId,
+  mode,
+  paymentProvider = defaultPaymentProvider,
+  collectedByStaffId = null
+) {
   return withTx(async (client) => {
     const billRes = await client.query(
       `SELECT * FROM bills WHERE session_id = $1 FOR UPDATE`,
@@ -669,13 +675,31 @@ export async function collectCashOrCard(pool, sessionId, mode, paymentProvider =
       `UPDATE bills SET payment_status = 'paid', paid_at = NOW() WHERE id = $1 RETURNING *`,
       [bill.id]
     );
-    await client.query(
-      `INSERT INTO payment_records (bill_id, amount, mode, provider, reference, simulated)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [bill.id, bill.total, bill.payment_mode, paymentResult.provider, paymentResult.reference, paymentResult.simulated]
+    const prRes = await client.query(
+      `INSERT INTO payment_records (bill_id, amount, mode, provider, reference, simulated, collected_by_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING *`,
+      [
+        bill.id,
+        bill.total,
+        bill.payment_mode,
+        paymentResult.provider,
+        paymentResult.reference,
+        paymentResult.simulated,
+        collectedByStaffId,
+      ]
     );
 
-    return { bill: updatedBillRes.rows[0], payment: paymentResult };
+    let collectedByName = null;
+    if (collectedByStaffId) {
+      const sRes = await client.query(`SELECT name FROM staff WHERE id = $1`, [collectedByStaffId]);
+      collectedByName = sRes.rows[0]?.name || null;
+    }
+
+    return {
+      bill: updatedBillRes.rows[0],
+      payment: { ...paymentResult, record: prRes.rows[0], collected_by_name: collectedByName },
+    };
   }, pool);
 }
 
@@ -1139,11 +1163,16 @@ export async function adminCloseSession(pool, sessionId) {
 
 export async function getPaymentHistory(pool) {
   const res = await pool.query(
-    `SELECT pr.*, b.session_id, rt.label AS table_label
+    `SELECT pr.*,
+            b.session_id,
+            rt.label AS table_label,
+            col.name AS collected_by_name,
+            col.role AS collected_by_role
      FROM payment_records pr
      JOIN bills b ON b.id = pr.bill_id
      JOIN table_sessions ts ON ts.id = b.session_id
      JOIN restaurant_tables rt ON rt.id = ts.table_id
+     LEFT JOIN staff col ON col.id = pr.collected_by_id
      ORDER BY pr.paid_at DESC
      LIMIT 500`
   );

@@ -129,8 +129,13 @@ CREATE TABLE IF NOT EXISTS payment_records (
   provider TEXT NOT NULL DEFAULT 'simulated',
   reference TEXT,
   simulated BOOLEAN NOT NULL DEFAULT TRUE,
+  collected_by_id INT REFERENCES staff(id) ON DELETE SET NULL,
   paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Ensure existing databases gain collected_by_id without data loss
+ALTER TABLE payment_records
+  ADD COLUMN IF NOT EXISTS collected_by_id INT REFERENCES staff(id) ON DELETE SET NULL;
 
 CREATE INDEX IF NOT EXISTS idx_payment_records_bill ON payment_records (bill_id);
 

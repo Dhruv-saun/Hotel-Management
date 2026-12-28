@@ -1,4 +1,7 @@
 import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import { Server } from 'socket.io';
@@ -39,12 +42,40 @@ export function createApp(options = {}) {
     new CodeThrottle(config.staffLoginMaxAttempts, config.staffLoginWindowMinutes * 60 * 1000);
 
   const app = express();
-  app.use(cors({ origin: true, credentials: true }));
+  // Trust reverse proxy headers so req.ip is accurate for per-IP throttling behind Cloudflare / Nginx
+  app.set('trust proxy', config.trustProxy);
+
+  const allowedOrigins = new Set(
+    [
+      config.publicUrl,
+      ...config.corsOrigins,
+      ...(config.isProd
+        ? []
+        : [
+            'http://localhost:5173',
+            'http://127.0.0.1:5173',
+            'http://localhost:4173',
+            'http://127.0.0.1:4173',
+          ]),
+    ]
+      .filter(Boolean)
+      .map((u) => u.replace(/\/$/, ''))
+  );
+
+  const corsOriginCheck = (origin, callback) => {
+    // Allow non-browser requests (curl, server-to-server, same-origin proxy) with no Origin header
+    if (!origin) return callback(null, true);
+    const normalized = origin.replace(/\/$/, '');
+    if (allowedOrigins.has(normalized)) return callback(null, true);
+    return callback(null, false);
+  };
+
+  app.use(cors({ origin: corsOriginCheck, credentials: true }));
   app.use(express.json({ limit: '1mb' }));
 
   const server = http.createServer(app);
   const io = new Server(server, {
-    cors: { origin: true, credentials: true },
+    cors: { origin: corsOriginCheck, credentials: true },
   });
 
   // Socket.IO handshake authentication & room assignment
@@ -226,7 +257,7 @@ export function createApp(options = {}) {
 
   app.post('/api/guest/orders', requireGuest, asyncHandler(async (req, res) => {
     const { items } = req.body || {};
-    const { orders } = await svc.placeGuestOrders(pool, req.guest.sessionId, items);
+    const { orders, fallbackSplit, notice } = await svc.placeGuestOrders(pool, req.guest.sessionId, items);
 
     // Emit each new order ONLY to its one assigned chef room (Rule 7.2)
     for (const order of orders) {
@@ -236,7 +267,7 @@ export function createApp(options = {}) {
     emitTablesUpdated();
     emitMenuUpdated();
 
-    res.status(201).json({ orders });
+    res.status(201).json({ orders, fallbackSplit, notice });
   }));
 
   app.patch('/api/guest/orders/:oid/items/:iid', requireGuest, asyncHandler(async (req, res) => {
@@ -574,6 +605,17 @@ export function createApp(options = {}) {
     });
     res.json({ moved });
   }));
+
+  // Serve built React frontend in single-container production deploys (Dockerfile)
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const publicDir = path.resolve(__dirname, '../public');
+  if (fs.existsSync(publicDir)) {
+    app.use(express.static(publicDir));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api') || req.path.startsWith('/socket.io')) return next();
+      return res.sendFile(path.join(publicDir, 'index.html'));
+    });
+  }
 
   // Error handler
   app.use((err, _req, res, _next) => {

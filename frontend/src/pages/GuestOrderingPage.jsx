@@ -187,9 +187,10 @@ export default function GuestOrderingPage() {
       setShowCart(false);
       setView('orders');
       setNotice(
-        res.orders.length > 1
-          ? `Placed ${res.orders.length} kitchen orders on your bill.`
-          : `Order #${res.orders[0].id} sent to kitchen!`
+        res.notice ||
+          (res.orders.length > 1
+            ? `Placed ${res.orders.length} kitchen orders on your bill.`
+            : `Order #${res.orders[0].id} sent to kitchen!`)
       );
       await loadGuestState(guestToken);
       await loadMenu();

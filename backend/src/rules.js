@@ -130,6 +130,62 @@ export function selectChefForOrderStations(chefs, stations, loadByChefId = {}) {
 }
 
 /**
+ * Plan chef assignment(s) for a basket of enriched items.
+ *
+ * Rule 7.3 + 7.6 (graceful fallback):
+ * 1. Preferred: if a single on-duty chef covers ALL stations in the basket, create ONE combined order.
+ * 2. Fallback: if no single chef covers every station (e.g. separate Tandoor & Grill chefs),
+ *    split ONLY as needed by station so every station still gets a qualified chef on the same bill.
+ * 3. Returns { error, missingStations } only when a station has zero eligible on-duty chefs (HTTP 503).
+ *
+ * @param {Array<{ menuItem: { id: number, station: string }, quantity: number, special_note?: string }>} enrichedItems
+ * @param {Array<{ id: number, on_duty: boolean, stations: string[] }>} chefs
+ * @param {Record<number, number>} loadByChefId
+ */
+export function planOrderAssignments(enrichedItems, chefs, loadByChefId = {}) {
+  const orderStations = enrichedItems.map((i) => normalizeStation(i.menuItem.station));
+  const combinedChef = selectChefForOrderStations(chefs, orderStations, loadByChefId);
+  if (combinedChef) {
+    return {
+      fallbackSplit: false,
+      assignments: [
+        {
+          chef: combinedChef,
+          stationGroup: combinedStationGroup(orderStations),
+          items: enrichedItems,
+        },
+      ],
+    };
+  }
+
+  // Graceful fallback: verify every station has an eligible on-duty chef and split by station
+  const groups = splitItemsByStation(enrichedItems);
+  const workingLoads = { ...loadByChefId };
+  const assignments = [];
+  const missingStations = [];
+
+  for (const group of groups) {
+    const chef = selectEligibleChef(chefs, group.station, workingLoads);
+    if (!chef) {
+      missingStations.push(group.station);
+      continue;
+    }
+    workingLoads[chef.id] = Number(workingLoads[chef.id] ?? 0) + 1;
+    assignments.push({
+      chef,
+      stationGroup: group.station,
+      items: group.items,
+    });
+  }
+
+  if (missingStations.length > 0) {
+    return { fallbackSplit: false, assignments: [], missingStations };
+  }
+
+  return { fallbackSplit: true, assignments };
+}
+
+/**
  * Determine the display station_group label for a combined order.
  * @param {string[]} stations
  * @returns {string}

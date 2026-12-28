@@ -6,6 +6,7 @@ import {
   areAllOrdersDelivered,
   selectEligibleChef,
   selectChefForOrderStations,
+  planOrderAssignments,
   combinedStationGroup,
   splitItemsByStation,
   computeWaitQuote,
@@ -128,6 +129,29 @@ describe('Station routing and Tandoor rule (Rules 7.2, 7.3, 7.4, 7.5)', () => {
     assert.equal(selectChefForOrderStations(chefs, ['tandoor', 'pastry'], { 1: 0, 2: 0 }), null);
     assert.equal(combinedStationGroup(['tandoor', 'general']), 'tandoor');
     assert.equal(combinedStationGroup(['general']), 'general');
+  });
+
+  it('falls back cleanly to per-station split on the same bill when no single chef covers all stations', () => {
+    const specialistChefs = [
+      { id: 1, on_duty: true, stations: ['tandoor'] },
+      { id: 2, on_duty: true, stations: ['grill'] },
+    ];
+    const items = [
+      { menuItem: { id: 10, station: 'tandoor' }, quantity: 1 },
+      { menuItem: { id: 11, station: 'grill' }, quantity: 2 },
+    ];
+    const plan = planOrderAssignments(items, specialistChefs, {});
+    assert.equal(plan.fallbackSplit, true);
+    assert.equal(plan.assignments.length, 2);
+    assert.equal(plan.assignments.find((a) => a.stationGroup === 'tandoor')?.chef.id, 1);
+    assert.equal(plan.assignments.find((a) => a.stationGroup === 'grill')?.chef.id, 2);
+
+    const missing = planOrderAssignments(
+      [{ menuItem: { id: 12, station: 'pastry' }, quantity: 1 }],
+      specialistChefs,
+      {}
+    );
+    assert.deepEqual(missing.missingStations, ['pastry']);
   });
 });
 

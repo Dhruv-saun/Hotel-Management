@@ -4,8 +4,7 @@ import { defaultPaymentProvider } from './payment.js';
 import {
   shouldAutoClose,
   adminCloseCheck,
-  selectChefForOrderStations,
-  combinedStationGroup,
+  planOrderAssignments,
   computeWaitQuote,
   isOrderLate,
   canEditOrCancelOrder,
@@ -373,40 +372,45 @@ export async function placeGuestOrders(pool, sessionId, rawItems) {
       special_note: entry.special_note,
     }));
 
-    // DECIDED 2026-12-25: Items placed together create ONE single order on the session's bill.
-    // Route to the least-loaded eligible on-duty chef covering ALL stations in this order
-    // (preserving the Tandoor rule: tandoor items never go to a non-tandoor chef).
-    const orderStations = enrichedItems.map((i) => i.menuItem.station);
+    // DECIDED 2026-12-25 + graceful fallback:
+    // Prefer ONE combined order on the session's bill when one chef covers all stations.
+    // If no single chef covers every station (e.g. separate Tandoor & Grill chefs),
+    // automatically split by station on the same bill instead of failing with HTTP 503.
     const chefs = await getChefsWithStations(client);
     const loads = await getChefLoads(client);
-    const chef = selectChefForOrderStations(chefs, orderStations, loads);
-    if (!chef) {
-      const stationList = Array.from(new Set(orderStations.map(normalizeStation))).join(', ');
+    const plan = planOrderAssignments(enrichedItems, chefs, loads);
+
+    if (plan.missingStations && plan.missingStations.length > 0) {
       throw new HttpError(
         503,
-        `No single chef is currently on duty covering station(s): ${stationList}. Please notify a waiter.`
+        `No chef is currently on duty for station(s): ${plan.missingStations.join(', ')}. Please notify a waiter.`
       );
     }
 
-    const chefLoad = loads[chef.id] || 0;
-    const totalQty = enrichedItems.reduce((sum, i) => sum + i.quantity, 0);
-    const timeQuote = computeWaitQuote(chefLoad, totalQty);
-    const stationGroup = combinedStationGroup(orderStations);
+    const createdOrderIds = [];
+    for (const assignment of plan.assignments) {
+      const chef = assignment.chef;
+      const chefLoad = loads[chef.id] || 0;
+      const totalQty = assignment.items.reduce((sum, i) => sum + i.quantity, 0);
+      const timeQuote = computeWaitQuote(chefLoad, totalQty);
 
-    const orderRes = await client.query(
-      `INSERT INTO orders (session_id, time_quote, status, assigned_chef_id, station_group)
-       VALUES ($1, $2, 'queued', $3, $4)
-       RETURNING id`,
-      [sessionId, timeQuote, chef.id, stationGroup]
-    );
-    const orderId = orderRes.rows[0].id;
-
-    for (const line of enrichedItems) {
-      await client.query(
-        `INSERT INTO order_items (order_id, menu_item_id, quantity, unit_price, special_note, locked)
-         VALUES ($1, $2, $3, $4, $5, FALSE)`,
-        [orderId, line.menuItem.id, line.quantity, line.menuItem.price, line.special_note]
+      const orderRes = await client.query(
+        `INSERT INTO orders (session_id, time_quote, status, assigned_chef_id, station_group)
+         VALUES ($1, $2, 'queued', $3, $4)
+         RETURNING id`,
+        [sessionId, timeQuote, chef.id, assignment.stationGroup]
       );
+      const orderId = orderRes.rows[0].id;
+      createdOrderIds.push(orderId);
+      loads[chef.id] = chefLoad + 1;
+
+      for (const line of assignment.items) {
+        await client.query(
+          `INSERT INTO order_items (order_id, menu_item_id, quantity, unit_price, special_note, locked)
+           VALUES ($1, $2, $3, $4, $5, FALSE)`,
+          [orderId, line.menuItem.id, line.quantity, line.menuItem.price, line.special_note]
+        );
+      }
     }
 
     // Reserve stock in the same transaction (Rule 7.10)
@@ -425,8 +429,18 @@ export async function placeGuestOrders(pool, sessionId, rawItems) {
     // Keep any existing pending bill total synchronized on the same bill
     await syncPendingBillTotal(client, sessionId);
 
-    const order = await getOrderFull(client, orderId);
-    return { orders: [order], changedMenuItems };
+    const orders = [];
+    for (const id of createdOrderIds) {
+      orders.push(await getOrderFull(client, id));
+    }
+    return {
+      orders,
+      changedMenuItems,
+      fallbackSplit: plan.fallbackSplit,
+      notice: plan.fallbackSplit
+        ? `No single chef covers all stations in this basket, so it was split into ${orders.length} station orders on the same bill.`
+        : null,
+    };
   }, pool);
 }
 

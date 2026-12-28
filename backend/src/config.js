@@ -23,6 +23,13 @@ export const config = {
   port: Number(process.env.PORT || 4000),
   publicUrl: process.env.PUBLIC_URL || 'http://localhost:5173',
   apiUrl: process.env.API_URL || 'http://localhost:4000',
+  // Comma-separated allowed CORS origins; PUBLIC_URL is always included
+  corsOrigins: (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
+  // Reverse proxy hops for accurate req.ip behind Cloudflare / Nginx
+  trustProxy: Number(process.env.TRUST_PROXY ?? 1),
   databaseUrl: process.env.DATABASE_URL || 'postgres://htm:htm_dev_password@localhost:5432/htm',
   testDatabaseUrl: process.env.TEST_DATABASE_URL || 'postgres://htm:htm_dev_password@localhost:5432/htm_test',
   authSecret,

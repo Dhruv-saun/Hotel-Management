@@ -1,0 +1,52 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{hyperref}
+\title{Hotel Table Manager: Conversation Summary}
+\author{Running summary, updated as the project progresses}
+\date{19 December 2026}
+\begin{document}
+\maketitle
+
+\section*{What we have discussed}
+The project is a QR-based ordering web app for restaurants. The problem: with many tables and staff, it becomes unclear which table ordered what, kitchen load is uneven across chefs, bills can be attached to the wrong table, and guests wait for help.
+
+\textbf{Requirements so far.}
+\begin{itemize}
+  \item \textbf{Guest:} scan a table QR, see the menu, order with quantity and notes, choose a payment mode, call a waiter.
+  \item \textbf{Kitchen:} every order goes to exactly one chef's screen. Orders are balanced to the least-loaded chef and can move to another chef until a chef starts cooking; after that the order stays.
+  \item \textbf{Waiter:} receives help notifications from tables.
+  \item \textbf{Billing:} per table session. A new guest at a vacated table never inherits the old bill, and no order lands on another table's bill.
+\end{itemize}
+
+\section*{Scope decisions (19 December 2026)}
+\begin{itemize}
+  \item Real-time project; pilot in Dehradun with a real restaurant owner (run alongside the current process first).
+  \item Payment is simulated for now, behind an interface so real UPI can be added later.
+  \item Station routing: tandoor and grill orders go only to the chef who makes them; other orders go to the least-loaded eligible chef.
+  \item Aging priority: old tickets in a chef's queue are cooked first; exact rule to be decided.
+  \item Fixed quoted wait time, never changed after it is shown. To keep it honest we quote a pessimistic estimate per station, show a status message if late, and record quoted against actual time.
+  \item Cancel or edit allowed only before cooking starts; sold-out toggle; admin menu editor with login.
+\end{itemize}
+Weak points raised: a single tandoor chef is a bottleneck; the cancel-versus-start race; edits versus the fixed quote; items that sell out after ordering; a simulated payment is not a valid invoice.
+
+\section*{What has been done}
+A research document has been written containing the problem statement, user segments, market size with links, competitors and alternatives, suggested missing features, success metrics and open questions. A README file and this summary have been created and will be kept up to date.
+
+\textbf{Key findings (see the document for links and caveats).}
+\begin{itemize}
+  \item Indian food services: about Rs~5.69 lakh crore in FY24, projected Rs~7.76 lakh crore by FY28 (NRAI, via press coverage; original report not opened).
+  \item No reliable open source was found for the number of outlets or the current QR adoption rate, so addressable market is left as a formula with inputs to be found.
+  \item Competitors already offer QR ordering linked to POS and kitchen tickets (for example Petpooja, DineOpen). Cross-chef rebalancing before cooking may be a differentiator, but this is not proven.
+\end{itemize}
+
+\section*{Open questions}
+Numbers of tables, chefs and waiters and the stations; meaning of ordering early; whether an edit gets its own quote; guest login; offline need; who closes a table; preferred stack.
+
+\section*{What next}
+\begin{enumerate}
+  \item Answer the open questions and accept or drop the suggested features.
+  \item Validate needs with a few staff and guests, and take a baseline of the current process.
+  \item Design: data model, queue-assignment rule, screens.
+  \item Build a prototype (not started), test failure cases, measure against the baseline.
+\end{enumerate}
+\end{document}
